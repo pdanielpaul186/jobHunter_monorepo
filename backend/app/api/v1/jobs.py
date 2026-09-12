@@ -1,0 +1,475 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, and_, or_, text
+from typing import List, Optional
+from uuid import UUID
+from datetime import datetime
+import structlog
+
+from app.api.deps import get_current_user, get_current_admin_user, assert_not_dismissed
+from app.database.session import AsyncSessionLocal, get_db
+from app.database.models import (
+    Job,
+    JobScore,
+    User,
+    ScraperRun,
+    ScraperStatus,
+    DismissedJob,
+)
+
+logger = structlog.get_logger()
+from app.schemas import (
+    JobResponse,
+    JobListResponse,
+    JobWithScore,
+    JobFilters,
+    JobScoreResponse,
+    ScraperRunResponse,
+    ScraperStatusResponse,
+)
+from app.config import get_settings
+from app import constants as C
+
+settings = get_settings()
+router = APIRouter(prefix="/jobs", tags=["jobs"])
+
+
+@router.get("", response_model=JobListResponse)
+async def list_jobs(
+    filters: JobFilters = Depends(),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    threshold = current_user.preferences.get(
+        "score_threshold", C.DEFAULT_SCORE_THRESHOLD
+    )
+
+    # Base query with score join. Excludes dismissed jobs AND jobs already on
+    # the user's board — feeds are for discovery, the board owns tracked jobs.
+    from app.database.models import Application
+
+    dismissed = select(DismissedJob.job_id).where(
+        DismissedJob.user_id == current_user.id
+    )
+    tracked = select(Application.job_id).where(Application.user_id == current_user.id)
+    query = (
+        select(Job, JobScore)
+        .outerjoin(
+            JobScore,
+            and_(JobScore.job_id == Job.id, JobScore.user_id == current_user.id),
+        )
+        .where(JobScore.user_id == current_user.id)
+        .where(~Job.id.in_(dismissed))
+        .where(~Job.id.in_(tracked))
+    )
+
+    if filters.threshold_met is not None:
+        query = query.where(JobScore.threshold_met == filters.threshold_met)
+
+    if filters.location:
+        query = query.where(Job.location.ilike(f"%{filters.location}%"))
+    if filters.company:
+        query = query.where(Job.company.ilike(f"%{filters.company}%"))
+    if filters.job_type:
+        query = query.where(Job.job_type == filters.job_type)
+    if filters.salary_min:
+        query = query.where(
+            or_(
+                Job.salary_min >= filters.salary_min,
+                Job.salary_max >= filters.salary_min,
+            )
+        )
+    if filters.keywords:
+        query = query.where(
+            or_(
+                Job.title.ilike(f"%{filters.keywords}%"),
+                Job.description.ilike(f"%{filters.keywords}%"),
+                Job.requirements.ilike(f"%{filters.keywords}%"),
+            )
+        )
+
+    # Count total
+    count_query = select(func.count()).select_from(query.subquery())
+    total = await db.scalar(count_query) or 0
+
+    # Pagination
+    query = query.order_by(JobScore.score.desc().nullslast(), Job.fetched_at.desc())
+    query = query.offset((filters.page - 1) * filters.page_size).limit(
+        filters.page_size
+    )
+
+    result = await db.execute(query)
+    rows = result.all()
+
+    jobs_with_score = [
+        JobWithScore(
+            job=JobResponse.model_validate(job),
+            score=JobScoreResponse.model_validate(score) if score else None,
+        )
+        for job, score in rows
+    ]
+
+    return JobListResponse(
+        jobs=jobs_with_score,
+        total=total,
+        page=filters.page,
+        page_size=filters.page_size,
+    )
+
+
+@router.get("/search", response_model=JobListResponse)
+async def search_jobs_semantic(
+    q: str = Query(..., min_length=3),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(C.DEFAULT_PAGE_SIZE, ge=1, le=C.MAX_PAGE_SIZE),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.services.model_client import get_embedding
+
+    embedding = await get_embedding(q)
+
+    from app.database.models import Application
+
+    dismissed = select(DismissedJob.job_id).where(
+        DismissedJob.user_id == current_user.id
+    )
+    tracked = select(Application.job_id).where(Application.user_id == current_user.id)
+    query = (
+        select(Job, JobScore)
+        .outerjoin(
+            JobScore,
+            and_(JobScore.job_id == Job.id, JobScore.user_id == current_user.id),
+        )
+        .where(Job.embedding.is_not(None))
+        .where(~Job.id.in_(dismissed))
+        .where(~Job.id.in_(tracked))
+        .order_by(Job.embedding.cosine_distance(embedding))
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+
+    result = await db.execute(query)
+    rows = result.all()
+
+    jobs_with_score = [
+        JobWithScore(
+            job=JobResponse.model_validate(job),
+            score=JobScoreResponse.model_validate(score) if score else None,
+        )
+        for job, score in rows
+    ]
+
+    total = (
+        await db.scalar(
+            select(func.count()).select_from(Job).where(Job.embedding.is_not(None))
+        )
+        or 0
+    )
+
+    return JobListResponse(
+        jobs=jobs_with_score, total=total, page=page, page_size=page_size
+    )
+
+
+@router.get("/{job_id}", response_model=JobWithScore)
+async def get_job(
+    job_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(Job, JobScore)
+        .outerjoin(
+            JobScore,
+            and_(JobScore.job_id == Job.id, JobScore.user_id == current_user.id),
+        )
+        .where(Job.id == job_id)
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    job, score = row
+    await assert_not_dismissed(db, current_user.id, job.id)
+    return JobWithScore(
+        job=JobResponse.model_validate(job),
+        score=JobScoreResponse.model_validate(score) if score else None,
+    )
+
+
+@router.post("/{job_id}/dismiss", status_code=status.HTTP_204_NO_CONTENT)
+async def dismiss_job(
+    job_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Hide a job from all feeds for this user.
+
+    Refused when you're actively tracking it — archive/move it on the board
+    instead, so an applied job can never vanish by accident.
+    """
+    from app.database.models import Application, ApplicationStatus
+
+    job = await db.execute(select(Job).where(Job.id == job_id))
+    if not job.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Job not found")
+    tracked = await db.execute(
+        select(Application).where(
+            Application.user_id == current_user.id,
+            Application.job_id == job_id,
+            Application.status != ApplicationStatus.ARCHIVED,
+        )
+    )
+    if tracked.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="You're tracking this job — move or archive it on the board instead of dismissing.",
+        )
+    existing = await db.execute(
+        select(DismissedJob).where(
+            DismissedJob.user_id == current_user.id, DismissedJob.job_id == job_id
+        )
+    )
+    if existing.scalar_one_or_none() is None:
+        db.add(DismissedJob(user_id=current_user.id, job_id=job_id))
+        await db.commit()
+
+
+@router.delete("/{job_id}/dismiss", status_code=status.HTTP_204_NO_CONTENT)
+async def undismiss_job(
+    job_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(DismissedJob).where(
+            DismissedJob.user_id == current_user.id, DismissedJob.job_id == job_id
+        )
+    )
+    row = result.scalar_one_or_none()
+    if row:
+        await db.delete(row)
+        await db.commit()
+
+
+@router.post("/rescore", status_code=status.HTTP_202_ACCEPTED)
+async def rescore_jobs(
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+):
+    """Re-match all jobs against your current skills (e.g. after editing skills). Runs in background."""
+    background_tasks.add_task(_rescore_user_jobs, str(current_user.id))
+    return {"detail": "Rescoring started — refresh the dashboard in a bit"}
+
+
+async def _rescore_user_jobs(user_id: str):
+    from app.agents.scoring.matcher import score_job_for_user
+    from app.agents.scoring.threshold import threshold_manager
+
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(select(User).where(User.id == UUID(user_id)))
+        user = result.scalar_one_or_none()
+        if not user:
+            return
+        user_skills = list(user.skills or [])
+        jobs_result = await db.execute(select(Job))
+        jobs = jobs_result.scalars().all()
+        # Clear old scores for fresh matching
+        for job in jobs:
+            old = await db.execute(
+                select(JobScore).where(
+                    JobScore.user_id == user.id, JobScore.job_id == job.id
+                )
+            )
+            for s in old.scalars().all():
+                await db.delete(s)
+        await db.commit()
+
+    for job in jobs:
+        try:
+            score_result = await score_job_for_user(
+                user_skills, list(job.skills_required or [])
+            )
+            async with AsyncSessionLocal() as db:
+                result = await db.execute(select(User).where(User.id == UUID(user_id)))
+                user = result.scalar_one_or_none()
+                threshold = (
+                    threshold_manager.get_user_threshold(user)
+                    if user
+                    else C.DEFAULT_SCORE_THRESHOLD
+                )
+                from app.utils.skills import location_ok
+
+                met = (
+                    score_result["score"] >= C.MIN_DISCOVERY_SCORE
+                    and (
+                        score_result["score"] >= threshold
+                        or score_result.get("language_pass", False)
+                    )
+                ) and location_ok(
+                    job.location,
+                    (user.preferences or {}).get("locations") if user else [],
+                )
+                db.add(
+                    JobScore(
+                        user_id=UUID(user_id),
+                        job_id=job.id,
+                        score=score_result["score"],
+                        matched_skills=score_result.get("matched_skills", []),
+                        missing_skills=score_result.get("missing_skills", []),
+                        languages_matched=score_result.get("languages_matched", []),
+                        language_pass=score_result.get("language_pass", False),
+                        threshold_met=met,
+                    )
+                )
+                await db.flush()
+                if met:
+                    from app.agents.graph import get_or_create_discovered
+
+                    await get_or_create_discovered(db, UUID(user_id), job.id)
+                await db.commit()
+        except Exception as e:
+            logger.error("rescore_job_failed", job_id=str(job.id), error=str(e))
+
+    # Prune auto-discovered rows that no longer meet the bar (manual tracks stay)
+    try:
+        from app.database.models import Application, ApplicationStatus
+
+        async with AsyncSessionLocal() as db:
+            stale = (
+                (
+                    await db.execute(
+                        select(Application).where(
+                            Application.user_id == UUID(user_id),
+                            Application.status == ApplicationStatus.DISCOVERED,
+                            Application.auto_discovered == True,  # noqa: E712
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for app in stale:
+                ok = await db.execute(
+                    select(JobScore).where(
+                        JobScore.user_id == UUID(user_id),
+                        JobScore.job_id == app.job_id,
+                        JobScore.threshold_met == True,  # noqa: E712
+                    )
+                )
+                if ok.scalar_one_or_none() is None:
+                    await db.delete(app)
+            await db.commit()
+    except Exception as e:
+        logger.error("rescore_prune_failed", error=str(e)[:150])
+
+
+@router.post("/scrape/trigger", status_code=status.HTTP_202_ACCEPTED)
+async def trigger_scrape(
+    background_tasks: BackgroundTasks,
+    source: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_admin_user),
+):
+    from app.services.scheduler import trigger_manual_scrape
+
+    background_tasks.add_task(trigger_manual_scrape, source)
+    return {
+        "detail": "Scrape started in background — watch Recent Runs below",
+        "source": source or "all",
+    }
+
+
+@router.get("/scraper/runs", response_model=List[ScraperRunResponse])
+async def list_scraper_runs(
+    limit: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(ScraperRun).order_by(ScraperRun.started_at.desc()).limit(limit)
+    )
+    return [ScraperRunResponse.model_validate(r) for r in result.scalars().all()]
+
+
+@router.get("/scheduler/status")
+async def get_scheduler_status(
+    current_user: User = Depends(get_current_admin_user),
+):
+    from app.services.scheduler import compute_deadline_plan, estimate_durations
+    from app.config import get_settings as _gs
+
+    from app.services.scheduler import compute_deadline_plan
+
+    s = _gs()
+    if s.SCRAPE_DEADLINE:
+        deadlines = [d.strip() for d in s.SCRAPE_DEADLINE.split(",") if d.strip()]
+        return {
+            "mode": "deadline",
+            "deadlines": deadlines,
+            "plans": [
+                {**await compute_deadline_plan(d), "deadline_hhmm": d}
+                for d in deadlines
+            ],
+        }
+    return {
+        "mode": "cron",
+        "cron_hours": s.SCRAPE_CRON_HOURS,
+        "estimates": await estimate_durations(),
+    }
+
+
+@router.get("/scraper/status", response_model=List[ScraperStatusResponse])
+async def get_scraper_status(
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from datetime import datetime, timedelta
+
+    sources = ["linkedin", "naukri"]
+    response = []
+
+    for source in sources:
+        last_run_result = await db.execute(
+            select(ScraperRun)
+            .where(ScraperRun.source == source)
+            .order_by(ScraperRun.started_at.desc())
+            .limit(1)
+        )
+        last_run = last_run_result.scalar_one_or_none()
+
+        since = datetime.utcnow() - timedelta(hours=24)
+        runs_result = await db.execute(
+            select(ScraperRun).where(
+                ScraperRun.source == source, ScraperRun.started_at >= since
+            )
+        )
+        runs_24h = runs_result.scalars().all()
+
+        success_rate = 0.0
+        if runs_24h:
+            success_count = sum(
+                1 for r in runs_24h if r.status == ScraperStatus.SUCCESS
+            )
+            success_rate = success_count / len(runs_24h)
+
+        is_frozen = bool(
+            last_run
+            and last_run.frozen_until
+            and last_run.frozen_until > datetime.utcnow()
+        )
+
+        response.append(
+            ScraperStatusResponse(
+                source=source,
+                is_frozen=is_frozen,
+                frozen_until=last_run.frozen_until if last_run else None,
+                last_run=ScraperRunResponse.model_validate(last_run)
+                if last_run
+                else None,
+                success_rate_24h=success_rate,
+                total_runs_24h=len(runs_24h),
+            )
+        )
+
+    return response

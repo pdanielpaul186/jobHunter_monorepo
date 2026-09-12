@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: jobhunter-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: DEBUG
+        value: "False"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: OLLAMA_BASE_URL
+        sync: false
+      - key: SENDGRID_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        value: '["https://jobhunter.vercel.app"]'

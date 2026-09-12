@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body { font-family: Georgia, serif; max-width: 700px; margin: 0 auto; padding: 40px; line-height: 1.6; color: #333; }
+        .header { border-bottom: 2px solid #333; padding-bottom: 15px; margin-bottom: 25px; }
+        .name { font-size: 2rem; font-weight: bold; margin-bottom: 5px; }
+        .contact { font-size: 0.9rem; color: #555; }
+        .section { margin-bottom: 25px; }
+        .section-title { font-size: 1.1rem; font-weight: bold; text-transform: uppercase; border-bottom: 1px solid #ccc; padding-bottom: 5px; margin-bottom: 15px; }
+        .exp-item { margin-bottom: 15px; }
+        .exp-header { display: flex; justify-content: space-between; }
+        .exp-role { font-weight: bold; }
+        .exp-dates { color: #666; }
+        ul { padding-left: 20px; }
+        li { margin-bottom: 5px; }
+        .skills-list { display: flex; flex-wrap: wrap; gap: 8px; }
+        .skill { background: #f0f0f0; padding: 4px 10px; border-radius: 3px; font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="name">{{ personal_info.name }}</div>
+        <div class="contact">{{ personal_info.title }} | {{ personal_info.email }} | {{ personal_info.phone }} | {{ personal_info.location }}</div>
+    </div>
+    {% if summary %}<section class="section"><div class="section-title">Summary</div><p>{{ summary }}</p></section>{% endif %}
+    {% if skills %}<section class="section"><div class="section-title">Skills</div><div class="skills-list">{% for s in skills %}<span class="skill">{{ s.name }}</span>{% endfor %}</div></section>{% endif %}
+    {% if experience %}<section class="section"><div class="section-title">Experience</div>{% for e in experience %}<div class="exp-item"><div class="exp-header"><span class="exp-role">{{ e.role }}</span><span class="exp-dates">{{ e.dates }}</span></div><div>{{ e.company }}</div><ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endfor %}</section>{% endif %}
+    {% if education %}<section class="section"><div class="section-title">Education</div>{% for e in education %}<div><strong>{{ e.degree }}</strong> - {{ e.school }} ({{ e.dates }})</div>{% endfor %}</section>{% endif %}
+</body>
+</html>

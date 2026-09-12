@@ -1,0 +1,50 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
+import httpx
+
+from app.database.session import get_db
+from app.config import get_settings
+from app.schemas import HealthResponse
+
+settings = get_settings()
+router = APIRouter(prefix="/health", tags=["health"])
+
+
+@router.get("", response_model=HealthResponse)
+async def health_check(db: AsyncSession = Depends(get_db)):
+    # Check database
+    try:
+        await db.execute(text("SELECT 1"))
+        db_status = "healthy"
+    except Exception:
+        db_status = "unhealthy"
+
+    # Check Ollama
+    ollama_status = "unknown"
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
+            if resp.status_code == 200:
+                ollama_status = "healthy"
+            else:
+                ollama_status = "unhealthy"
+    except Exception:
+        ollama_status = "unhealthy"
+
+    return HealthResponse(
+        status="healthy" if db_status == "healthy" else "degraded",
+        version=settings.APP_VERSION,
+        database=db_status,
+        ollama=ollama_status,
+        timestamp=__import__("datetime").datetime.utcnow(),
+    )
+
+
+@router.get("/ready")
+async def readiness_check(db: AsyncSession = Depends(get_db)):
+    try:
+        await db.execute(text("SELECT 1"))
+        return {"ready": True}
+    except Exception:
+        return {"ready": False}

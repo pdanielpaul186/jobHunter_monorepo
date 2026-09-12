@@ -1,0 +1,1 @@
+import { Component } from '@angular/core'; @Component({selector: 'app-applications', standalone: true, template: '<p>applications works. TODO: implement per README.</p>'}) export class StubComponent {}

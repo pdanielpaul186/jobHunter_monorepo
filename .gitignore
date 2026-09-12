@@ -1,0 +1,46 @@
+# Secrets — NEVER commit (SMTP creds, JWT, DB URLs live here)
+.env
+backend/.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / Angular
+node_modules/
+frontend/dist/
+frontend/out-tsc/
+frontend/.angular/
+*.log
+
+# App runtime artifacts
+backend/output/
+backend/*.log
+*.pdf
+*.docx
+!requirements*.txt
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Docker volumes / local data
+postgres_data/
+*.sqlite3
+*.db
+
+# Misc
+/tmp/
+*.tmp

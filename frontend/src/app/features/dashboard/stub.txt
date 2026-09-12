@@ -1,0 +1,1 @@
+import { Component } from '@angular/core'; @Component({selector: 'app-dashboard', standalone: true, template: '<p>dashboard works. TODO: implement per README.</p>'}) export class StubComponent {}

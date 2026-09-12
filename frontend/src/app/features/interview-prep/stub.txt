@@ -1,0 +1,1 @@
+import { Component } from '@angular/core'; @Component({selector: 'app-interview-prep', standalone: true, template: '<p>interview-prep works. TODO: implement per README.</p>'}) export class StubComponent {}

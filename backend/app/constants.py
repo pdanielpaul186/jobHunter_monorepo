@@ -1,0 +1,157 @@
+"""Central tunable constants.
+
+Edit values here to change behaviour without touching logic.
+Env-overridable infrastructure settings (DB, ports, API keys) live in
+app/config.py — this file holds code-level magic numbers, URLs, limits,
+weights, timeouts and thresholds.
+"""
+
+# Scoring
+DEFAULT_SCORE_THRESHOLD = 70
+MIN_SCORE_THRESHOLD = 0
+MAX_SCORE_THRESHOLD = 100
+SEMANTIC_WEIGHT = 0.6
+LLM_WEIGHT = 0.4
+SCORE_SCALE_MAX = 100
+EMBEDDING_DIM = 768
+
+ROLE_THRESHOLD_ADJUSTMENTS = {
+    "senior": -5,
+    "lead": -10,
+    "principal": -15,
+    "junior": +10,
+    "entry": +15,
+}
+
+# Pagination / batching
+DEFAULT_PAGE_SIZE = 20
+MAX_PAGE_SIZE = 100
+SCORING_BATCH_LIMIT = 100
+FETCH_KEYWORDS_LIMIT = 3
+FETCH_LOCATIONS_LIMIT = 3
+RESULTS_PER_PAGE_NAUKRI = 20
+
+# Overload retry (502 / temporarily overloaded → wait 10 min, retry)
+OVERLOAD_MAX_RETRIES = 3
+OVERLOAD_WAIT_SECONDS = 600
+
+# Circuit breaker / freeze
+CB_FAILURE_THRESHOLD = 5
+CB_RECOVERY_SECONDS = 3600
+CB_HALF_OPEN_SUCCESSES = 3
+
+# Scraping
+LINKEDIN_GUEST_URL = (
+    "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+)
+NAUKRI_SEARCH_URL = "https://www.naukri.com/jobapi/v3/search"
+JOB_CARD_SELECTOR = ".base-card"
+JOB_CARD_WAIT_MS = 10000
+RATE_WINDOW_SECONDS = 3600
+FETCH_SLEEP_SECONDS = 2
+LINKEDIN_DISTANCE = "25"
+LINKEDIN_TPR = "r259200"  # past 3 days only — skip stale unclosed listings
+LINKEDIN_SORT = "DD"
+
+# LLM input truncation (chars)
+JOB_TEXT_CHARS = 6000
+RESUME_TEXT_CHARS = 8000
+JD_SNIPPET_CHARS = 3000
+
+# Stored job description cap (chars) — full text for tagging + detail view
+JOB_DESC_MAX_CHARS = 8000
+
+# LinkedIn detail pages per run (each is an HTTP request; caps run length so the
+# hourly rate limiter never parks the run for an hour and rotation covers the rest)
+LINKEDIN_DETAIL_CAP = 30
+
+# Naukri full-JD pages per run (shares the 20/hr budget with ~9 search pages)
+NAUKRI_DETAIL_CAP = 10
+
+# Hard ceiling per source scrape — never hang forever; next run continues via rotation
+SCRAPE_RUN_TIMEOUT_SECONDS = 2700
+
+# Deadline scheduler: rolling estimate inputs + safety buffer
+SCHEDULE_HISTORY_RUNS = 5
+SCHEDULE_DEFAULT_ESTIMATE_SECS = 1200
+SCHEDULE_MIN_BUFFER_SECS = 600
+SCHEDULE_BUFFER_RATIO = 0.25
+
+# LLM output caps (tokens) — bounds worst-case time on slow CPU inference
+# Extract covers merged skills+title+experience in one call
+MAX_OUTPUT_TOKENS_EXTRACT = 1000
+MAX_OUTPUT_TOKENS_RESUME = 700
+MAX_OUTPUT_TOKENS_PREP = 1500
+
+# Resume extraction: single-call timeout, then keyword/heuristic fallback
+RESUME_LLM_TIMEOUT_SECONDS = 300
+
+# Resume
+MIN_SKILLS_SUGGESTION_COUNT = 10
+RESUME_OUTPUT_DIR = "output/resumes"
+RESUME_PDF_PAGE_MARGIN = "2cm"
+
+# Interview prep
+DEFAULT_HOURS_PER_WEEK = 10
+MAX_PLAN_WEEKS = 8
+SKILLS_PER_WEEK = 2
+FALLBACK_RESOURCE_HOURS = 20
+GENERIC_SEARCH_HOURS = 15
+
+# Notifications
+EMAIL_DIGEST_LIMIT = 20
+WHATSAPP_DIGEST_LIMIT = 10
+NOTIFICATION_HTTP_TIMEOUT = 10.0
+
+# Scoring: soft skills never enter the percentage; a shared language auto-passes
+SOFT_SKILLS = {
+    "communication",
+    "leadership",
+    "teamwork",
+    "problem solving",
+    "critical thinking",
+    "adaptability",
+    "time management",
+    "project management",
+    "agile",
+    "scrum",
+}
+
+LANGUAGES = {
+    "python",
+    "java",
+    "javascript",
+    "typescript",
+    "go",
+    "rust",
+    "c++",
+    "c#",
+    "ruby",
+    "php",
+    "lua",
+    "scala",
+    "kotlin",
+    "swift",
+    "r",
+    "matlab",
+    "sql",
+    "html",
+    "css",
+    "nodejs",
+    "node js",
+}
+
+# Discovery floor: below this score a job stays in Review, never Discovered
+MIN_DISCOVERY_SCORE = 35.0
+
+# Email rate-limit retries (Mailjet 429 / SMTP 4xx throttling)
+EMAIL_MAX_RETRIES = 3
+EMAIL_RETRY_WAIT_SECONDS = 60
+
+# Small pause between per-user digest sends so we never burst the limit
+EMAIL_SEND_GAP_SECONDS = 2
+
+# Misc
+USER_LIST_DEFAULT_LIMIT = 20
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 128

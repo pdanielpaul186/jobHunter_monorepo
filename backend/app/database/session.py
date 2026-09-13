@@ -8,8 +8,26 @@ from app.config import get_settings
 
 settings = get_settings()
 
+
+def _async_url(url: str) -> str:
+    if url.startswith("postgres://"):
+        return url.replace("postgres://", "postgresql+asyncpg://", 1)
+    if url.startswith("postgresql+psycopg2://"):
+        return url.replace("postgresql+psycopg2://", "postgresql+asyncpg://", 1)
+    if url.startswith("postgresql://") and "+asyncpg" not in url:
+        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    return url
+
+
+def _sync_url(url: str) -> str:
+    u = url.replace("+asyncpg", "")
+    if u.startswith("postgres://"):
+        return u.replace("postgres://", "postgresql://", 1)
+    return u
+
+
 engine = create_async_engine(
-    settings.DATABASE_URL,
+    _async_url(settings.DATABASE_URL),
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,
     pool_pre_ping=True,
@@ -20,7 +38,7 @@ engine = create_async_engine(
 from sqlalchemy import create_engine
 
 sync_engine = create_engine(
-    settings.DATABASE_URL.replace("+asyncpg", ""),
+    _sync_url(settings.DATABASE_URL),
     poolclass=NullPool,
     echo=settings.DEBUG,
 )

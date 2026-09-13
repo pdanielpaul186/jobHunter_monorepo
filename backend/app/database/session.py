@@ -26,12 +26,25 @@ def _sync_url(url: str) -> str:
     return u
 
 
-engine = create_async_engine(
-    _async_url(settings.DATABASE_URL),
+def _is_pgbouncer(url: str) -> bool:
+    return "pgbouncer=true" in url.lower() or "pooler.supabase.com" in url.lower()
+
+
+_engine_kwargs: dict = dict(
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,
     pool_pre_ping=True,
     echo=settings.DEBUG,
+)
+if _is_pgbouncer(settings.DATABASE_URL):
+    _engine_kwargs["connect_args"] = {
+        "statement_cache_size": 0,
+        "prepared_statement_cache_size": 0,
+    }
+
+engine = create_async_engine(
+    _async_url(settings.DATABASE_URL),
+    **_engine_kwargs,
 )
 
 # For migrations (sync, local Docker Postgres)
@@ -84,11 +97,21 @@ async def init_db() -> None:
 
     _log = _structlog.get_logger()
     _host = _re.sub(r":[^@]*@", ":***@", _async_url(settings.DATABASE_URL))
-    _log.info("db_connecting", url=_host)
+    _log.info(
+        "db_connecting", url=_host, pgbouncer=_is_pgbouncer(settings.DATABASE_URL)
+    )
     if "localhost" in settings.DATABASE_URL or "127.0.0.1" in settings.DATABASE_URL:
         _log.error(
             "db_url_is_localhost_on_render",
-            hint="Set DATABASE_URL to Supabase pooler (Transaction, port 6543, host *.pooler.supabase.com) in Render env vars. Direct db.*.supabase.co is IPv6-only and unreachable from Render.",
+            hint="Set DATABASE_URL to Supabase pooler (Transaction, port 6543, host *.pooler.supabase.com?pgbouncer=true) in Render env vars. Direct db.*.supabase.co is IPv6-only and unreachable from Render.",
+        )
+    if (
+        "pooler.supabase.com" not in settings.DATABASE_URL
+        and "supabase.co" in settings.DATABASE_URL
+    ):
+        _log.warning(
+            "db_not_using_pooler",
+            hint="Direct db.*.supabase.co is IPv6-only on Render → Network unreachable. Switch to Transaction pooler: aws-0-*.pooler.supabase.com:6543?pgbouncer=true",
         )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

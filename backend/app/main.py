@@ -31,15 +31,43 @@ async def lifespan(app: FastAPI):
     from app.services.camoufox_pool import camoufox_pool
 
     logger.info("starting_up", version=settings.APP_VERSION)
-    await init_db()
-    await scraper_pool.start()
-    await camoufox_pool.start()
-    await start_scheduler()
+    try:
+        await init_db()
+    except Exception as e:
+        logger.error(
+            "db_init_failed_app_will_run_degraded",
+            error=str(e),
+            hint="Check DATABASE_URL: on Render use Supabase POOLER (Transaction, 6543, *.pooler.supabase.com?pgbouncer=true), not direct db.*.supabase.co (IPv6).",
+        )
+    try:
+        await scraper_pool.start()
+    except Exception as e:
+        logger.warning("scraper_pool_start_failed", error=str(e))
+    try:
+        await camoufox_pool.start()
+    except Exception as e:
+        logger.warning("camoufox_pool_start_failed", error=str(e))
+    try:
+        await start_scheduler()
+    except Exception as e:
+        logger.warning("scheduler_start_failed", error=str(e))
     yield
-    await shutdown_scheduler()
-    await camoufox_pool.stop()
-    await scraper_pool.stop()
-    await close_db()
+    try:
+        await shutdown_scheduler()
+    except Exception:
+        pass
+    try:
+        await camoufox_pool.stop()
+    except Exception:
+        pass
+    try:
+        await scraper_pool.stop()
+    except Exception:
+        pass
+    try:
+        await close_db()
+    except Exception:
+        pass
     logger.info("shutting_down")
 
 

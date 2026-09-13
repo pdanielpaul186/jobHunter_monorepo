@@ -78,10 +78,18 @@ async def get_db_context() -> AsyncGenerator[AsyncSession, None]:
 async def init_db() -> None:
     from sqlalchemy import text
     from app.database.models import Base
+    import re as _re
 
     import structlog as _structlog
 
     _log = _structlog.get_logger()
+    _host = _re.sub(r":[^@]*@", ":***@", _async_url(settings.DATABASE_URL))
+    _log.info("db_connecting", url=_host)
+    if "localhost" in settings.DATABASE_URL or "127.0.0.1" in settings.DATABASE_URL:
+        _log.error(
+            "db_url_is_localhost_on_render",
+            hint="Set DATABASE_URL to Supabase pooler (Transaction, port 6543, host *.pooler.supabase.com) in Render env vars. Direct db.*.supabase.co is IPv6-only and unreachable from Render.",
+        )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         # Lightweight local migration for pre-existing databases

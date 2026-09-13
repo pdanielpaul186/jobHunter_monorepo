@@ -20,23 +20,33 @@ async def health_check(db: AsyncSession = Depends(get_db)):
     except Exception:
         db_status = "unhealthy"
 
-    # Check Ollama
-    ollama_status = "unknown"
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
-            if resp.status_code == 200:
-                ollama_status = "healthy"
-            else:
-                ollama_status = "unhealthy"
-    except Exception:
-        ollama_status = "unhealthy"
+    llm_backend = settings.LLM_BACKEND
+    if llm_backend.lower() == "groq":
+        try:
+            import httpx as _httpx
+
+            async with _httpx.AsyncClient(timeout=5.0) as client:
+                resp = await client.get(
+                    "https://api.groq.com/openai/v1/models",
+                    headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"},
+                )
+                llm_status = "healthy" if resp.status_code == 200 else "unhealthy"
+        except Exception:
+            llm_status = "unhealthy"
+    else:
+        llm_status = "unknown"
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
+                llm_status = "healthy" if resp.status_code == 200 else "unhealthy"
+        except Exception:
+            llm_status = "unhealthy"
 
     return HealthResponse(
         status="healthy" if db_status == "healthy" else "degraded",
         version=settings.APP_VERSION,
         database=db_status,
-        ollama=ollama_status,
+        ollama=llm_status,
         timestamp=__import__("datetime").datetime.utcnow(),
     )
 

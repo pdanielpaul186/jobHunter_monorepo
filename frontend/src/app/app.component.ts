@@ -1,6 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router, RouterOutlet, RouterLink } from '@angular/router';
+import { Router, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { ToastService } from './core/toast.service';
 import { AuthService } from './core/auth.service';
@@ -9,16 +9,16 @@ import { APP } from './core/constants';
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, CommonModule],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, CommonModule],
   template: `
   <nav class="jh-nav">
     <a routerLink="/dashboard" class="brand">🦞 Job Hunter</a>
-    <a routerLink="/dashboard">Dashboard</a>
-    <a routerLink="/review">Review</a>
-    <a routerLink="/applications">Applications</a>
-    <a routerLink="/resume">Resume</a>
-    <a routerLink="/processes">Processes</a>
-    <a routerLink="/settings">Settings</a>
+    <a routerLink="/dashboard" routerLinkActive="jh-nav-active">Dashboard</a>
+    <a routerLink="/review" routerLinkActive="jh-nav-active">Review</a>
+    <a routerLink="/applications" routerLinkActive="jh-nav-active">Applications</a>
+    <a routerLink="/resume" routerLinkActive="jh-nav-active">Resume</a>
+    <a routerLink="/processes" routerLinkActive="jh-nav-active">Processes</a>
+    <a routerLink="/settings" routerLinkActive="jh-nav-active">Settings</a>
     <span style="flex:1"></span>
     @if (auth.isLoggedIn()) {
       <button class="jh-btn-small" (click)="logout()">Log off</button>

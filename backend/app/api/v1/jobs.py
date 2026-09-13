@@ -1,12 +1,25 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    status,
+    Query,
+    BackgroundTasks,
+    Request,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, text
 from typing import List, Optional
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timedelta
 import structlog
 
-from app.api.deps import get_current_user, get_current_admin_user, assert_not_dismissed
+from app.api.deps import (
+    get_current_user,
+    get_current_admin_user,
+    get_optional_admin_user,
+    assert_not_dismissed,
+)
 from app.database.session import AsyncSessionLocal, get_db
 from app.database.models import (
     Job,
@@ -15,6 +28,8 @@ from app.database.models import (
     ScraperRun,
     ScraperStatus,
     DismissedJob,
+    Application,
+    ApplicationStatus,
 )
 
 logger = structlog.get_logger()
@@ -206,11 +221,10 @@ async def dismiss_job(
 ):
     """Hide a job from all feeds for this user.
 
-    Refused when you're actively tracking it — archive/move it on the board
-    instead, so an applied job can never vanish by accident.
+    Allowed while merely discovered (wrong match? dismiss it). Once you've
+    engaged — applied/interview/rejected/offered — dismissal is refused so a
+    tracked job can never vanish by accident; move or archive it instead.
     """
-    from app.database.models import Application, ApplicationStatus
-
     job = await db.execute(select(Job).where(Job.id == job_id))
     if not job.scalar_one_or_none():
         raise HTTPException(status_code=404, detail="Job not found")
@@ -218,13 +232,15 @@ async def dismiss_job(
         select(Application).where(
             Application.user_id == current_user.id,
             Application.job_id == job_id,
-            Application.status != ApplicationStatus.ARCHIVED,
+            Application.status.notin_(
+                [ApplicationStatus.DISCOVERED, ApplicationStatus.ARCHIVED]
+            ),
         )
     )
     if tracked.scalar_one_or_none() is not None:
         raise HTTPException(
             status_code=400,
-            detail="You're tracking this job — move or archive it on the board instead of dismissing.",
+            detail="You've engaged this job beyond discovery — move or archive it on the board instead of dismissing.",
         )
     existing = await db.execute(
         select(DismissedJob).where(
@@ -233,6 +249,16 @@ async def dismiss_job(
     )
     if existing.scalar_one_or_none() is None:
         db.add(DismissedJob(user_id=current_user.id, job_id=job_id))
+        # Clear its undiscovered board presence too — no orphan rows
+        stale = await db.execute(
+            select(Application).where(
+                Application.user_id == current_user.id,
+                Application.job_id == job_id,
+                Application.status == ApplicationStatus.DISCOVERED,
+            )
+        )
+        for app in stale.scalars().all():
+            await db.delete(app)
         await db.commit()
 
 
@@ -368,11 +394,32 @@ async def _rescore_user_jobs(user_id: str):
 @router.post("/scrape/trigger", status_code=status.HTTP_202_ACCEPTED)
 async def trigger_scrape(
     background_tasks: BackgroundTasks,
+    request: Request,
     source: Optional[str] = Query(None),
-    current_user: User = Depends(get_current_admin_user),
+    current_user: Optional[User] = Depends(get_optional_admin_user),
+    db: AsyncSession = Depends(get_db),
 ):
     from app.services.scheduler import trigger_manual_scrape
 
+    is_cron = bool(
+        settings.CRON_SECRET
+        and request.headers.get("X-Cron-Secret") == settings.CRON_SECRET
+    )
+    if not is_cron:
+        if not current_user:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if not current_user.is_admin:
+            raise HTTPException(status_code=403, detail="Admin required")
+        if current_user.last_scrape_trigger_at:
+            elapsed = datetime.utcnow() - current_user.last_scrape_trigger_at
+            if elapsed < timedelta(hours=1):
+                retry_after = int((timedelta(hours=1) - elapsed).total_seconds())
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Scrape cooldown: try again in {retry_after // 60}m {retry_after % 60}s",
+                )
+        current_user.last_scrape_trigger_at = datetime.utcnow()
+        await db.commit()
     background_tasks.add_task(trigger_manual_scrape, source)
     return {
         "detail": "Scrape started in background — watch Recent Runs below",

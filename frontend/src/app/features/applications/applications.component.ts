@@ -116,9 +116,13 @@ const NEXT_STATES: Record<string, string[]> = {
           <h3 class="font-semibold mt-2">Notes</h3>
           <p class="text-sm">{{ selected().notes }}</p>
         }
-        <div class="flex gap-2 mt-2">
-          <button class="jh-btn-danger jh-btn-small" (click)="dismissSelected()">Dismiss job ✕</button>
-        </div>
+        @if (selected().status === 'discovered' || selected().status === 'archived') {
+          <div class="flex gap-2 mt-2">
+            <button class="jh-btn-danger jh-btn-small" (click)="dismissSelected()">Dismiss job ✕</button>
+          </div>
+        } @else {
+          <p class="text-xs text-gray-500 mt-2">Dismiss unavailable once engaged — move or archive this card instead.</p>
+        }
       </div>
     </div>
   }

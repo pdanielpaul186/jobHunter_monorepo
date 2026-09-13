@@ -28,6 +28,7 @@ langchain-community==0.3.23
 # Models
 ollama==0.4.4
 langchain-ollama==0.2.0
+langchain-groq==0.3.2
 
 # Scraping
 playwright==1.48.0

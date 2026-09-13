@@ -37,7 +37,8 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: list[str] = ["http://localhost:4200", "http://localhost:3000"]
 
-    # Ollama (local models)
+    # LLM backend: "ollama" locally, "groq" in cloud (set LLM_BACKEND=groq)
+    LLM_BACKEND: str = "ollama"
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_EMBED_MODEL: str = "nomic-embed-text"
     OLLAMA_EXTRACT_MODEL: str = "phi3:mini"
@@ -45,6 +46,14 @@ class Settings(BaseSettings):
     OLLAMA_PREP_MODEL: str = "qwen2.5:7b"
     OLLAMA_TIMEOUT: int = 120
     OLLAMA_NUM_CTX: int = 4096
+    GROQ_API_KEY: Optional[str] = None
+    GROQ_MODEL: str = "llama-3.1-8b-instant"
+    GROQ_FALLBACK_MODEL: str = "llama-3.3-70b-versatile"
+    HF_API_TOKEN: Optional[str] = None
+    HF_EMBED_MODEL: str = "BAAI/bge-small-en-v1.5"
+    EMBEDDINGS_ENABLED: bool = True
+    REGISTRATION_MODE: str = "invite"
+    CRON_SECRET: Optional[str] = None
 
     # Scraper
     SCRAPE_LINKEDIN_ENABLED: bool = True

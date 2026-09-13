@@ -46,7 +46,7 @@ import { ToastService } from '../../core/toast.service';
               @if (a.score !== null && a.score !== undefined) { <span class="jh-score jh-score-high">{{ a.score }}%</span> }
             </div>
             <div class="text-sm text-gray-600 mt-1"><span class="jh-source jh-source-{{ a.job?.source }}">{{ a.job?.source }}</span> {{ a.job?.company }} • {{ a.job?.location }}</div>
-            <div class="mt-2"><button class="jh-btn-small" (click)="markApplied(a)">Mark applied ✓</button></div>
+            <div class="mt-2"><button class="jh-btn-small jh-btn-go" (click)="markApplied(a)">Mark applied ✓</button></div>
           </div>
         }
       </div>
@@ -65,7 +65,7 @@ import { ToastService } from '../../core/toast.service';
             <span class="jh-score">{{ j.score?.score }}%</span>
           </div>
           <div class="text-sm text-gray-600 mt-1"><span class="jh-source jh-source-{{ j.job.source }}">{{ j.job.source }}</span> {{ j.job.company }} • {{ j.job.location }}</div>
-          <div class="mt-2"><button class="jh-btn-small" (click)="track(j.job.id)">Track → Discovered</button>
+          <div class="mt-2"><button class="jh-btn-small jh-btn-go" (click)="track(j.job.id)">Track → Discovered</button>
           @if (tracked()[j.job.id]) { <span class="text-green-600 text-sm ml-2">Tracked ✓</span> }</div>
         </div>
       } @empty {

@@ -32,6 +32,24 @@ class UserRegister(BaseModel):
         min_length=C.PASSWORD_MIN_LENGTH, max_length=C.PASSWORD_MAX_LENGTH
     )
     name: Optional[str] = Field(default=None, max_length=100)
+    invite_code: Optional[str] = None
+
+
+class InviteCodeCreate(BaseModel):
+    code: Optional[str] = Field(default=None, max_length=32)
+    max_uses: int = Field(default=1, ge=1, le=100)
+    expires_in_days: Optional[int] = Field(default=None, ge=1, le=365)
+
+
+class InviteCodeResponse(BaseModel):
+    id: UUID
+    code: str
+    max_uses: int
+    uses: int
+    expires_at: Optional[datetime]
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UserLogin(BaseModel):

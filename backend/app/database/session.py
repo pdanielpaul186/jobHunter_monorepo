@@ -93,6 +93,26 @@ async def init_db() -> None:
         )
         await conn.execute(
             text(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_scrape_trigger_at TIMESTAMP"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS invite_codes (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), code VARCHAR(32) UNIQUE NOT NULL, created_by UUID REFERENCES users(id) ON DELETE SET NULL, max_uses INTEGER NOT NULL DEFAULT 1, uses INTEGER NOT NULL DEFAULT 0, expires_at TIMESTAMP, created_at TIMESTAMP NOT NULL DEFAULT NOW())"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE job_scores ADD COLUMN IF NOT EXISTS languages_matched JSON DEFAULT '[]'"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE job_scores ADD COLUMN IF NOT EXISTS language_pass BOOLEAN DEFAULT FALSE"
+            )
+        )
+        await conn.execute(
+            text(
                 "ALTER TABLE applications ADD COLUMN IF NOT EXISTS auto_discovered BOOLEAN DEFAULT FALSE"
             )
         )

@@ -12,7 +12,15 @@ from app.api.deps import (
 )
 from app.database.session import get_db
 from app.database.models import User
-from app.schemas import UserRegister, UserLogin, Token, TokenRefresh, UserProfile
+from app.schemas import (
+    UserRegister,
+    UserLogin,
+    Token,
+    TokenRefresh,
+    UserProfile,
+    InviteCodeCreate,
+    InviteCodeResponse,
+)
 from app.config import get_settings
 from app import constants as C
 
@@ -28,18 +36,45 @@ async def register(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(get_optional_admin_user),
 ):
+    from datetime import datetime
     from sqlalchemy import select, func
     from app.utils.security import hash_password
+    from app.database.models import InviteCode
 
     result = await db.execute(select(User).where(User.email == user_data.email))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    # Bootstrap: first-ever user becomes admin and needs no token.
-    # Afterwards, only admins can register (3-user personal app).
+    mode = settings.REGISTRATION_MODE.lower()
     total = await db.scalar(select(func.count()).select_from(User)) or 0
-    if total > 0 and not admin:
-        raise HTTPException(status_code=403, detail="Admin required")
+
+    if total == 0:
+        pass
+    elif mode == "open":
+        pass
+    elif mode == "invite":
+        if admin:
+            pass
+        else:
+            code_str = (user_data.invite_code or "").strip()
+            if not code_str:
+                raise HTTPException(status_code=403, detail="Invite code required")
+            invite = (
+                await db.execute(select(InviteCode).where(InviteCode.code == code_str))
+            ).scalar_one_or_none()
+            if not invite:
+                raise HTTPException(status_code=403, detail="Invalid invite code")
+            if invite.expires_at and invite.expires_at < datetime.utcnow():
+                raise HTTPException(status_code=403, detail="Invite code expired")
+            if invite.uses >= invite.max_uses:
+                raise HTTPException(status_code=403, detail="Invite code already used")
+            invite.uses += 1
+    elif mode == "closed":
+        if not admin:
+            raise HTTPException(status_code=403, detail="Registration closed")
+    else:
+        if not admin:
+            raise HTTPException(status_code=403, detail="Admin required")
 
     user = User(
         email=user_data.email,
@@ -137,6 +172,44 @@ async def logout(response: Response):
         "refresh_token", httponly=True, secure=not settings.DEBUG, samesite="lax"
     )
     return {"detail": "Logged out"}
+
+
+@router.post("/invite", response_model=InviteCodeResponse)
+async def create_invite(
+    data: InviteCodeCreate,
+    admin: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    import secrets as _secrets
+    from datetime import datetime, timedelta
+    from app.database.models import InviteCode
+
+    code = data.code or _secrets.token_urlsafe(8)[:12]
+    expires_at = None
+    if data.expires_in_days:
+        expires_at = datetime.utcnow() + timedelta(days=data.expires_in_days)
+    invite = InviteCode(
+        code=code,
+        created_by=admin.id,
+        max_uses=data.max_uses,
+        expires_at=expires_at,
+    )
+    db.add(invite)
+    await db.commit()
+    await db.refresh(invite)
+    return invite
+
+
+@router.get("/invites", response_model=list[InviteCodeResponse])
+async def list_invites(
+    admin: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from sqlalchemy import select
+    from app.database.models import InviteCode
+
+    result = await db.execute(select(InviteCode).order_by(InviteCode.created_at.desc()))
+    return result.scalars().all()
 
 
 @router.get("/me", response_model=UserProfile)

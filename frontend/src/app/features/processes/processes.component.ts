@@ -31,17 +31,28 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
     @if (msg()) { <p class="text-sm">{{ msg() }}</p> }
 
     <mat-card style="border-left:4px solid var(--jh-amber)">
-      <mat-card-header><mat-card-title>⚠ Before you trigger — please note</mat-card-title></mat-card-header>
+      <mat-card-header><mat-card-title>Good to know</mat-card-title></mat-card-header>
       <mat-card-content class="text-sm">
         <ul style="margin:0;padding-left:1.1rem;display:grid;gap:0.35rem">
-          <li>A full run takes <strong>10–25 min</strong> (LinkedIn detail pages + Naukri stealth browser). It runs in the background — watch Recent Runs below, no need to wait.</li>
-          <li>Scrapers are polite by design (rate limits + human-like delays). Hammering manual triggers risks a <strong>temporary freeze</strong> — frozen sources auto-retry later.</li>
-          <li><strong>Naukri may show FROZEN</strong> (Akamai bot-wall). The stealth browser usually passes; if blocked, it thaws and retries on its own.</li>
-          <li>Only listings from the <strong>past 3 days</strong> in your locations are kept; duplicates collapse automatically.</li>
-          <li>Already-applied reposts raise a <strong>⚠ warning</strong> on the board — you decide re-apply vs hide.</li>
-          <li>Dismissed jobs vanish <strong>everywhere</strong> (feeds, board, detail). Restore via API only.</li>
-          <li>Digest email sends when the run finishes (SMTP must be configured, else check logs).</li>
+          <li>Runs take <strong>10–25 min in the background</strong> — trigger and carry on; the digest email arrives when done.</li>
+          <li>A <strong>FROZEN</strong> source thaws and retries on its own. Dismissed jobs stay hidden everywhere.</li>
         </ul>
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card>
+      <mat-card-header><mat-card-title>Usage & confidence</mat-card-title></mat-card-header>
+      <mat-card-content>
+        @if (usage(); as u) {
+          <div class="grid md:grid-cols-4 gap-3 text-center">
+            <div><div class="text-2xl font-bold">{{ u.total_jobs_scored }}</div><div class="text-sm text-gray-500">Jobs tracked</div></div>
+            <div><div class="text-2xl font-bold">{{ matchRate() }}%</div><div class="text-sm text-gray-500">Clear your bar</div></div>
+            <div><div class="text-2xl font-bold">{{ appliedTotal() }}</div><div class="text-sm text-gray-500">Applied → offered</div></div>
+            <div><div class="text-2xl font-bold">{{ frozenCount() }}</div><div class="text-sm text-gray-500">Sources frozen</div></div>
+          </div>
+          <div class="mt-2"><div class="jh-progress" style="height:0.6rem"><div class="jh-progress-bar" [style.width.%]="matchRate()"></div></div>
+          <p class="text-xs text-gray-500 mt-1">Match rate = share of tracked jobs clearing your threshold. Low? Add skills or lower the bar in Settings.</p></div>
+        } @else { <p class="text-sm text-gray-500">Loading usage…</p> }
       </mat-card-content>
     </mat-card>
 
@@ -106,7 +117,9 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
     <mat-card>
       <mat-card-header><mat-card-title>System</mat-card-title></mat-card-header>
       <mat-card-content>
-        <pre class="text-xs bg-gray-50 p-2 rounded overflow-auto">{{ health() | json }}</pre>
+        @if (health(); as h) {
+          <p class="text-sm">API <strong>{{ h.status }}</strong> · Database <strong>{{ h.database }}</strong> · Models <strong>{{ h.ollama }}</strong></p>
+        } @else { <p class="text-sm text-gray-500">Loading system…</p> }
       </mat-card-content>
     </mat-card>
   </div>
@@ -119,9 +132,23 @@ export class ProcessesComponent implements OnInit {
   runs = signal<RunLog[]>([]);
   health = signal<any>(null);
   sched = signal<any>(null);
+  usage = signal<any>(null);
   loading = signal(false);
 
   ngOnInit() { this.refresh(); }
+
+  matchRate(): number {
+    const u = this.usage();
+    if (!u || !u.total_jobs_scored) return 0;
+    return Math.round((u.above_threshold / u.total_jobs_scored) * 100);
+  }
+  appliedTotal(): number {
+    const apps = this.usage()?.applications || {};
+    return (apps['applied'] || 0) + (apps['interview'] || 0) + (apps['offered'] || 0);
+  }
+  frozenCount(): number {
+    return this.statuses().filter(s => s.is_frozen).length;
+  }
 
   tz() { return Intl.DateTimeFormat().resolvedOptions().timeZone; }
 
@@ -132,6 +159,7 @@ export class ProcessesComponent implements OnInit {
     this.http.get<ScraperStatus[]>(`${APP.apiBase}/jobs/scraper/status`).subscribe({ next: s => this.statuses.set(s), error: () => {} });
     this.http.get<RunLog[]>(`${APP.apiBase}/jobs/scraper/runs?limit=20`).subscribe({ next: r => this.runs.set(r), error: () => {} });
     this.http.get<any>(`${APP.apiBase}/jobs/scheduler/status`).subscribe({ next: s => this.sched.set(s), error: () => {} });
+    this.http.get<any>(`${APP.apiBase}/users/me/dashboard-stats`).subscribe({ next: u => this.usage.set(u), error: () => {} });
     this.http.get<any>(`${APP.apiBase}/health`).subscribe({ next: h => { this.health.set(h); this.loading.set(false); }, error: () => this.loading.set(false) });
   }
 

@@ -1,9 +1,7 @@
 import json
 from typing import Optional, List, Dict, Any
 from functools import lru_cache
-import httpx
 
-from langchain_ollama import ChatOllama, OllamaEmbeddings
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.output_parsers import PydanticOutputParser
 from pydantic import BaseModel
@@ -12,46 +10,104 @@ from app.config import get_settings
 from app.utils.retry import with_overload_retry
 from app import constants as C
 
+import structlog
+
+logger = structlog.get_logger()
 settings = get_settings()
+
+
+def _is_groq() -> bool:
+    return settings.LLM_BACKEND.lower() == "groq" and bool(settings.GROQ_API_KEY)
+
+
+def _make_chat(model: str, temperature: float, num_predict: int):
+    if _is_groq():
+        from langchain_groq import ChatGroq
+
+        return ChatGroq(
+            model=settings.GROQ_MODEL,
+            api_key=settings.GROQ_API_KEY,
+            temperature=temperature,
+            max_tokens=num_predict,
+        )
+    from langchain_ollama import ChatOllama
+
+    return ChatOllama(
+        model=model,
+        base_url=settings.OLLAMA_BASE_URL,
+        temperature=temperature,
+        num_ctx=settings.OLLAMA_NUM_CTX,
+        num_predict=num_predict,
+    )
+
+
+class _HFEmbeddings:
+    def __init__(self):
+        self._url = f"https://api-inference.huggingface.co/pipeline/feature-extraction/{settings.HF_EMBED_MODEL}"
+
+    async def aembed_query(self, text: str) -> List[float]:
+        import httpx
+
+        headers = {}
+        if settings.HF_API_TOKEN:
+            headers["Authorization"] = f"Bearer {settings.HF_API_TOKEN}"
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(self._url, json={"inputs": text}, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+            if isinstance(data, list) and data and isinstance(data[0], list):
+                return data[0]
+            return data
+
+    async def aembed_documents(self, texts: List[str]) -> List[List[float]]:
+        return [await self.aembed_query(t) for t in texts]
 
 
 class ModelClient:
     def __init__(self):
-        self.embed_model = OllamaEmbeddings(
-            model=settings.OLLAMA_EMBED_MODEL,
-            base_url=settings.OLLAMA_BASE_URL,
+        if _is_groq():
+            if settings.HF_API_TOKEN or settings.EMBEDDINGS_ENABLED:
+                try:
+                    self.embed_model = _HFEmbeddings()
+                    self._embeddings_available = True
+                except Exception as e:
+                    logger.warning("hf_embeddings_init_failed", error=str(e))
+                    self._embeddings_available = False
+            else:
+                logger.warning("embeddings_disabled_in_cloud")
+                self._embeddings_available = False
+        else:
+            from langchain_ollama import OllamaEmbeddings
+
+            self.embed_model = OllamaEmbeddings(
+                model=settings.OLLAMA_EMBED_MODEL,
+                base_url=settings.OLLAMA_BASE_URL,
+            )
+            self._embeddings_available = True
+
+        self.extract_llm = _make_chat(
+            settings.OLLAMA_EXTRACT_MODEL, 0.1, C.MAX_OUTPUT_TOKENS_EXTRACT
         )
-        self.extract_llm = ChatOllama(
-            model=settings.OLLAMA_EXTRACT_MODEL,
-            base_url=settings.OLLAMA_BASE_URL,
-            temperature=0.1,
-            num_ctx=settings.OLLAMA_NUM_CTX,
-            num_predict=C.MAX_OUTPUT_TOKENS_EXTRACT,
+        self.resume_llm = _make_chat(
+            settings.OLLAMA_RESUME_MODEL, 0.2, C.MAX_OUTPUT_TOKENS_RESUME
         )
-        self.resume_llm = ChatOllama(
-            model=settings.OLLAMA_RESUME_MODEL,
-            base_url=settings.OLLAMA_BASE_URL,
-            temperature=0.2,
-            num_ctx=settings.OLLAMA_NUM_CTX,
-            num_predict=C.MAX_OUTPUT_TOKENS_RESUME,
-        )
-        self.prep_llm = ChatOllama(
-            model=settings.OLLAMA_PREP_MODEL,
-            base_url=settings.OLLAMA_BASE_URL,
-            temperature=0.3,
-            num_ctx=settings.OLLAMA_NUM_CTX,
-            num_predict=C.MAX_OUTPUT_TOKENS_PREP,
+        self.prep_llm = _make_chat(
+            settings.OLLAMA_PREP_MODEL, 0.3, C.MAX_OUTPUT_TOKENS_PREP
         )
 
-    @with_overload_retry(operation="ollama_embedding")
+    @with_overload_retry(operation="embedding")
     async def get_embedding(self, text: str) -> List[float]:
+        if not self._embeddings_available:
+            raise RuntimeError("embeddings disabled")
         return await self.embed_model.aembed_query(text)
 
-    @with_overload_retry(operation="ollama_embeddings")
+    @with_overload_retry(operation="embeddings")
     async def get_embeddings(self, texts: List[str]) -> List[List[float]]:
+        if not self._embeddings_available:
+            raise RuntimeError("embeddings disabled")
         return await self.embed_model.aembed_documents(texts)
 
-    @with_overload_retry(operation="ollama_extract")
+    @with_overload_retry(operation="extract")
     async def extract_skills(self, text: str, schema: type[BaseModel]) -> BaseModel:
         parser = PydanticOutputParser(pydantic_object=schema)
         prompt = f"""Extract skills from the following text. Return ONLY valid JSON matching the schema.
@@ -71,7 +127,7 @@ Text:
         )
         return parser.parse(response.content)
 
-    @with_overload_retry(operation="ollama_score")
+    @with_overload_retry(operation="score")
     async def score_job_match(
         self,
         user_skills: Dict[str, Any],
@@ -105,7 +161,7 @@ Return JSON with:
         )
         return json.loads(response.content)
 
-    @with_overload_retry(operation="ollama_tailor")
+    @with_overload_retry(operation="tailor")
     async def tailor_resume(
         self, user_profile: Dict, job: Dict, template: str
     ) -> Dict[str, Any]:
@@ -132,7 +188,7 @@ Highlight matching skills. Reorder experience by relevance. Quantify achievement
         )
         return json.loads(response.content)
 
-    @with_overload_retry(operation="ollama_prep")
+    @with_overload_retry(operation="prep")
     async def generate_interview_prep(
         self,
         matched_skills: Dict[str, Any],

@@ -141,8 +141,14 @@ async def init_db() -> None:
             error=str(e)[:300],
             hint="Run CREATE EXTENSION IF NOT EXISTS vector; manually in Supabase SQL Editor (use Direct connection).",
         )
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            _log.info("create_all_done", tables=list(Base.metadata.tables.keys()))
+    except Exception as e:
+        _log.error("create_all_failed", error=str(e)[:500], exc_info=True)
+        raise
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
         # Lightweight local migration for pre-existing databases
         _log.info("db_migrate_start")
         await conn.execute(

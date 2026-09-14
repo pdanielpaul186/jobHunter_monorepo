@@ -130,12 +130,18 @@ async def init_db() -> None:
             "db_not_using_pooler",
             hint="Direct db.*.supabase.co is IPv6-only on Render → Network unreachable. Switch to Transaction pooler: aws-0-*.pooler.supabase.com:6543?pgbouncer=true",
         )
+    try:
+        async with engine.connect() as _ext_conn:
+            await _ext_conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            await _ext_conn.commit()
+        _log.info("vector_extension_ensured")
+    except Exception as e:
+        _log.warning(
+            "vector_extension_create_failed",
+            error=str(e)[:300],
+            hint="Run CREATE EXTENSION IF NOT EXISTS vector; manually in Supabase SQL Editor (use Direct connection).",
+        )
     async with engine.begin() as conn:
-        try:
-            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-            _log.info("vector_extension_ensured")
-        except Exception as e:
-            _log.warning("vector_extension_create_failed", error=str(e)[:300])
         await conn.run_sync(Base.metadata.create_all)
         # Lightweight local migration for pre-existing databases
         _log.info("db_migrate_start")

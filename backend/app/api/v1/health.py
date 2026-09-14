@@ -13,11 +13,14 @@ router = APIRouter(prefix="/health", tags=["health"])
 
 @router.get("", response_model=HealthResponse)
 async def health_check(db: AsyncSession = Depends(get_db)):
+    import structlog as _log
+
     # Check database
     try:
         await db.execute(text("SELECT 1"))
         db_status = "healthy"
-    except Exception:
+    except Exception as e:
+        _log.get_logger().warning("health_db_failed", error=str(e)[:300])
         db_status = "unhealthy"
 
     llm_backend = settings.LLM_BACKEND

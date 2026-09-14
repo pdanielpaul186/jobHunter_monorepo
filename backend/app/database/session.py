@@ -41,6 +41,8 @@ if _is_pgbouncer(settings.DATABASE_URL):
         "statement_cache_size": 0,
         "prepared_statement_cache_size": 0,
     }
+    if "sslmode" not in settings.DATABASE_URL.lower():
+        _engine_kwargs["connect_args"]["ssl"] = True
 
 engine = create_async_engine(
     _async_url(settings.DATABASE_URL),

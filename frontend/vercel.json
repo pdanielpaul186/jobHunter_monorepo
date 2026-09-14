@@ -1,6 +1,9 @@
 {
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist/frontend/browser",
+  "framework": "angular",
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "https://YOUR_RENDER_URL.onrender.com/api/$1" },
+    { "source": "/api/(.*)", "destination": "https://jobhunter-backend-rbm2.onrender.com/api/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

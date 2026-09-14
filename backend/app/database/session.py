@@ -41,12 +41,23 @@ _engine_kwargs: dict = dict(
     echo=settings.DEBUG,
 )
 if _is_pgbouncer(settings.DATABASE_URL):
+    import ssl as _ssl
+
+    _ctx = _ssl.create_default_context()
+    _ctx.check_hostname = False
+    _ctx.verify_mode = _ssl.CERT_NONE
     _engine_kwargs["connect_args"] = {
         "statement_cache_size": 0,
         "prepared_statement_cache_size": 0,
+        "ssl": _ctx,
     }
-    if "sslmode" not in settings.DATABASE_URL.lower():
-        _engine_kwargs["connect_args"]["ssl"] = True
+elif "supabase.co" in settings.DATABASE_URL.lower():
+    import ssl as _ssl
+
+    _ctx2 = _ssl.create_default_context()
+    _ctx2.check_hostname = False
+    _ctx2.verify_mode = _ssl.CERT_NONE
+    _engine_kwargs["connect_args"] = {"ssl": _ctx2}
 
 engine = create_async_engine(
     _async_url(settings.DATABASE_URL),

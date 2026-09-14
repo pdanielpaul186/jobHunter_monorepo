@@ -9,8 +9,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir --upgrade pip \
- && pip install --no-cache-dir -r requirements.txt \
- && camoufox fetch || echo "camoufox fetch skipped"
+ && pip install --no-cache-dir -r requirements.txt
+RUN camoufox fetch && chown -R root:root /root/.cache/camoufox 2>/dev/null || camoufox fetch || true
+RUN mkdir -p /home/appuser/.cache && cp -r /root/.cache/camoufox /home/appuser/.cache/ 2>/dev/null || true
 
 COPY backend/ ./backend/
 WORKDIR /app/backend

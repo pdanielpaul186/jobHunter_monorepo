@@ -34,6 +34,28 @@ import { ToastService } from '../../core/toast.service';
       <input class="border p-2 w-full mb-3" [(ngModel)]="locationsStr" placeholder="Bangalore, Remote">
       <button class="bg-blue-600 text-white px-4 py-2 rounded" (click)="savePrefs()">Save preferences</button>
     </div>
+
+    @if (isAdmin()) {
+      <div class="border rounded p-3 mt-4" style="border-left:4px solid var(--jh-blue)">
+        <h3 class="font-semibold mb-2">Invite codes (admin)</h3>
+        <p class="text-sm text-gray-500 mb-2">Create codes to share with the other 5–6 users. They paste it at signup.</p>
+        <div class="flex gap-2 mb-3">
+          <input class="border p-2 flex-1" placeholder="Custom code (optional, auto if blank)" [(ngModel)]="newInviteCode">
+          <input class="border p-2 w-24" type="number" min="1" max="100" [(ngModel)]="inviteMaxUses">
+          <button class="bg-blue-600 text-white px-4 py-2 rounded" (click)="createInvite()">Create</button>
+        </div>
+        @if (invites().length) {
+          <table class="jh-table">
+            <thead><tr><th>Code</th><th>Uses</th><th>Expires</th><th></th></tr></thead>
+            <tbody>
+              @for (inv of invites(); track inv.id) {
+                <tr><td class="font-mono font-semibold">{{ inv.code }}</td><td>{{ inv.uses }}/{{ inv.max_uses }}</td><td class="text-sm text-gray-500">{{ inv.expires_at ? (inv.expires_at | date:'shortDate') : '—' }}</td><td><button class="jh-btn-small" (click)="copyCode(inv.code)">Copy</button></td></tr>
+              }
+            </tbody>
+          </table>
+        } @else { <p class="text-sm text-gray-500">No codes yet.</p> }
+      </div>
+    }
   </div>
   `,
 })
@@ -42,6 +64,9 @@ export class SettingsComponent implements OnInit {
   private toast = inject(ToastService);
   name = ''; currentTitle = ''; titleSource = signal<'resume' | 'manual' | 'none'>('none');
   threshold = 70; locationsStr = ''; saving = signal(false); saved = signal(false);
+  isAdmin = signal(false);
+  invites = signal<any[]>([]);
+  newInviteCode = ''; inviteMaxUses = 1;
 
   ngOnInit() {
     this.http.get<any>(`${APP.apiBase}/users/me`).subscribe({ next: u => {
@@ -50,7 +75,25 @@ export class SettingsComponent implements OnInit {
       this.threshold = u.preferences?.score_threshold ?? 70;
       this.locationsStr = (u.preferences?.locations || []).join(', ');
       this.titleSource.set(this.currentTitle ? 'resume' : 'none');
+      this.isAdmin.set(!!u.is_admin);
+      if (u.is_admin) this.loadInvites();
     }});
+  }
+
+  loadInvites() {
+    this.http.get<any[]>(`${APP.apiBase}/auth/invites`).subscribe({ next: list => this.invites.set(list || []), error: () => {} });
+  }
+  createInvite() {
+    const body: any = { max_uses: this.inviteMaxUses || 1 };
+    if (this.newInviteCode.trim()) body.code = this.newInviteCode.trim();
+    this.http.post<any>(`${APP.apiBase}/auth/invite`, body).subscribe({
+      next: code => { this.toast.success(`Invite ${code.code} created ✓`); this.newInviteCode = ''; this.loadInvites(); },
+      error: err => this.toast.error(err.error?.detail || 'Could not create invite'),
+    });
+  }
+  copyCode(code: string) {
+    navigator.clipboard.writeText(code);
+    this.toast.success(`Copied ${code} ✓`);
   }
 
   save() {

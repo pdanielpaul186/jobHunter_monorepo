@@ -161,10 +161,43 @@ async def shutdown_scheduler():
     logger.info("scheduler_stopped")
 
 
-async def trigger_manual_scrape(source: Optional[str] = None):
-    logger.info("manual_scrape_start", source=source or "all")
-    await run_daily_scrape(source)
-    logger.info("manual_scrape_done", source=source or "all")
+async def trigger_manual_scrape(
+    source: Optional[str] = None, triggered_by: Optional[str] = None
+):
+    logger.info(
+        "manual_scrape_start", source=source or "all", triggered_by=triggered_by
+    )
+    total_new = await run_daily_scrape(source)
+    logger.info("manual_scrape_done", source=source or "all", new_jobs=total_new)
+    if total_new == 0 and triggered_by:
+        try:
+            async with get_db_context() as db:
+                from app.database.models import User
+
+                result = await db.execute(
+                    select(User).where(User.id == __import__("uuid").UUID(triggered_by))
+                )
+                user = result.scalar_one_or_none()
+                if user:
+                    user.last_scrape_trigger_at = None
+                    await db.commit()
+                    logger.info("cooldown_cleared_empty_fetch", user=user.email)
+        except Exception as e:
+            logger.warning("cooldown_clear_failed", error=str(e)[:150])
+    elif triggered_by:
+        try:
+            async with get_db_context() as db:
+                from app.database.models import User
+
+                result = await db.execute(
+                    select(User).where(User.id == __import__("uuid").UUID(triggered_by))
+                )
+                user = result.scalar_one_or_none()
+                if user:
+                    user.last_scrape_trigger_at = datetime.utcnow()
+                    await db.commit()
+        except Exception as e:
+            logger.warning("cooldown_set_failed", error=str(e)[:150])
 
 
 async def _scrape_queries() -> tuple[list, list]:
@@ -285,11 +318,12 @@ async def _wanted_locations(db) -> list:
     return locs
 
 
-async def run_daily_scrape(source_filter: Optional[str] = None):
+async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
     from app.agents.fetcher.linkedin_guest import fetch_linkedin_jobs
     from app.agents.fetcher.naukri import fetch_naukri_jobs
 
     run_started_at = datetime.utcnow()
+    total_new = 0
     sources = ["linkedin", "naukri"]
     if source_filter:
         sources = [source_filter]
@@ -500,11 +534,13 @@ async def run_daily_scrape(source_filter: Optional[str] = None):
                     run.completed_at = datetime.utcnow()
                     await db.commit()
 
+        total_new += jobs_new
         logger.info(
             "scrape_completed", source=source, jobs_found=jobs_found, new=jobs_new
         )
 
     await _send_digests(run_started_at)
+    return total_new
 
 
 async def _send_digests(run_started_at: datetime) -> None:

@@ -163,9 +163,10 @@ export class ProcessesComponent implements OnInit {
     this.http.get<any>(`${APP.apiBase}/health`).subscribe({ next: h => { this.health.set(h); this.loading.set(false); }, error: () => this.loading.set(false) });
   }
 
-  triggerScrape(source: string) {
+  triggerScrape(source: string, force = false) {
     this.msg.set(`Starting ${source} scrape…`);
-    this.http.post<any>(`${APP.apiBase}/jobs/scrape/trigger?source=${source}`, {}).subscribe({
+    const url = `${APP.apiBase}/jobs/scrape/trigger?source=${source}` + (force ? '&force=true' : '');
+    this.http.post<any>(url, {}).subscribe({
       next: r => {
         this.msg.set(r.detail || `${source} scrape started.`);
         this.toast.success(`${source} scrape started ✓`);
@@ -173,7 +174,19 @@ export class ProcessesComponent implements OnInit {
         setTimeout(() => this.refresh(), 15000);
         setTimeout(() => this.refresh(), 60000);
       },
-      error: err => { this.msg.set(`Trigger failed: ${err.error?.detail || err.message}`); this.toast.error('Scrape trigger failed.'); },
+      error: err => {
+        const status = err.status;
+        const detail = err.error?.detail || err.message;
+        if (status === 429) {
+          this.msg.set(detail);
+          if (confirm(`${detail}\n\nNo jobs were fetched last time, so this cooldown can be bypassed. Trigger anyway?`)) {
+            this.triggerScrape(source, true);
+          }
+        } else {
+          this.msg.set(`Trigger failed: ${detail}`);
+          this.toast.error('Scrape trigger failed.');
+        }
+      },
     });
   }
 }

@@ -396,6 +396,7 @@ async def trigger_scrape(
     background_tasks: BackgroundTasks,
     request: Request,
     source: Optional[str] = Query(None),
+    force: bool = Query(False),
     current_user: Optional[User] = Depends(get_optional_admin_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -411,17 +412,18 @@ async def trigger_scrape(
         if not current_user.is_admin:
             raise HTTPException(status_code=403, detail="Admin required")
         cooldown = timedelta(minutes=settings.SCRAPE_TRIGGER_COOLDOWN_MINUTES)
-        if current_user.last_scrape_trigger_at:
+        if not force and current_user.last_scrape_trigger_at:
             elapsed = datetime.utcnow() - current_user.last_scrape_trigger_at
             if elapsed < cooldown:
                 retry_after = int((cooldown - elapsed).total_seconds())
                 raise HTTPException(
                     status_code=429,
-                    detail=f"Scrape cooldown: try again in {retry_after // 60}m {retry_after % 60}s",
+                    detail=f"Scrape cooldown: {retry_after // 60}m {retry_after % 60}s remaining. Retry with ?force=true to trigger anyway.",
+                    headers={"Retry-After": str(retry_after)},
                 )
-        current_user.last_scrape_trigger_at = datetime.utcnow()
-        await db.commit()
-    background_tasks.add_task(trigger_manual_scrape, source)
+    background_tasks.add_task(
+        trigger_manual_scrape, source, current_user.id if current_user else None
+    )
     return {
         "detail": "Scrape started in background — watch Recent Runs below",
         "source": source or "all",

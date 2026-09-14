@@ -34,30 +34,43 @@ def _is_pgbouncer(url: str) -> bool:
     return "pgbouncer=true" in url.lower() or "pooler.supabase.com" in url.lower()
 
 
-_engine_kwargs: dict = dict(
-    pool_size=settings.DB_POOL_SIZE,
-    max_overflow=settings.DB_MAX_OVERFLOW,
-    pool_pre_ping=True,
-    echo=settings.DEBUG,
-)
+_engine_kwargs: dict = {}
 if _is_pgbouncer(settings.DATABASE_URL):
     import ssl as _ssl
 
     _ctx = _ssl.create_default_context()
     _ctx.check_hostname = False
     _ctx.verify_mode = _ssl.CERT_NONE
-    _engine_kwargs["connect_args"] = {
-        "statement_cache_size": 0,
-        "prepared_statement_cache_size": 0,
-        "ssl": _ctx,
-    }
+    _engine_kwargs = dict(
+        poolclass=NullPool,
+        pool_pre_ping=True,
+        echo=settings.DEBUG,
+        connect_args={
+            "statement_cache_size": 0,
+            "prepared_statement_cache_size": 0,
+            "ssl": _ctx,
+        },
+    )
 elif "supabase.co" in settings.DATABASE_URL.lower():
     import ssl as _ssl
 
     _ctx2 = _ssl.create_default_context()
     _ctx2.check_hostname = False
     _ctx2.verify_mode = _ssl.CERT_NONE
-    _engine_kwargs["connect_args"] = {"ssl": _ctx2}
+    _engine_kwargs = dict(
+        pool_size=settings.DB_POOL_SIZE,
+        max_overflow=settings.DB_MAX_OVERFLOW,
+        pool_pre_ping=True,
+        echo=settings.DEBUG,
+        connect_args={"ssl": _ctx2},
+    )
+else:
+    _engine_kwargs = dict(
+        pool_size=settings.DB_POOL_SIZE,
+        max_overflow=settings.DB_MAX_OVERFLOW,
+        pool_pre_ping=True,
+        echo=settings.DEBUG,
+    )
 
 engine = create_async_engine(
     _async_url(settings.DATABASE_URL),

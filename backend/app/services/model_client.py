@@ -17,6 +17,8 @@ settings = get_settings()
 
 
 def _is_groq() -> bool:
+    if bool(settings.GROQ_API_KEY):
+        return True
     return settings.LLM_BACKEND.lower() == "groq" and bool(settings.GROQ_API_KEY)
 
 
@@ -43,7 +45,10 @@ def _make_chat(model: str, temperature: float, num_predict: int):
 
 class _HFEmbeddings:
     def __init__(self):
-        self._url = f"https://api-inference.huggingface.co/pipeline/feature-extraction/{settings.HF_EMBED_MODEL}"
+        self._url = (
+            f"https://api-inference.huggingface.co/models/{settings.HF_EMBED_MODEL}"
+        )
+        self._fallback_url = f"https://router.huggingface.co/hf-inference/models/{settings.HF_EMBED_MODEL}"
 
     async def aembed_query(self, text: str) -> List[float]:
         import httpx
@@ -51,13 +56,24 @@ class _HFEmbeddings:
         headers = {}
         if settings.HF_API_TOKEN:
             headers["Authorization"] = f"Bearer {settings.HF_API_TOKEN}"
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.post(self._url, json={"inputs": text}, headers=headers)
-            resp.raise_for_status()
-            data = resp.json()
-            if isinstance(data, list) and data and isinstance(data[0], list):
-                return data[0]
-            return data
+        for url in (self._url, self._fallback_url):
+            try:
+                async with httpx.AsyncClient(timeout=30) as client:
+                    resp = await client.post(
+                        url, json={"inputs": text}, headers=headers
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                    if isinstance(data, list) and data and isinstance(data[0], list):
+                        return data[0]
+                    if isinstance(data, dict) and "error" in data:
+                        raise RuntimeError(str(data.get("error")))
+                    return data
+            except httpx.ConnectError as e:
+                if "No address associated with hostname" in str(e):
+                    raise RuntimeError(f"HF DNS failed for {url}: {e}") from e
+                raise
+        raise RuntimeError("HF embedding failed")
 
     async def aembed_documents(self, texts: List[str]) -> List[List[float]]:
         return [await self.aembed_query(t) for t in texts]
@@ -95,17 +111,33 @@ class ModelClient:
             settings.OLLAMA_PREP_MODEL, 0.3, C.MAX_OUTPUT_TOKENS_PREP
         )
 
-    @with_overload_retry(operation="embedding")
     async def get_embedding(self, text: str) -> List[float]:
         if not self._embeddings_available:
             raise RuntimeError("embeddings disabled")
-        return await self.embed_model.aembed_query(text)
+        try:
+            return await self.embed_model.aembed_query(text)
+        except Exception as e:
+            if "No address associated with hostname" in str(
+                e
+            ) or "HF DNS failed" in str(e):
+                logger.warning("embedding_dns_failed_disabling", error=str(e)[:300])
+                self._embeddings_available = False
+                raise RuntimeError("embeddings temporarily disabled due to DNS") from e
+            raise
 
-    @with_overload_retry(operation="embeddings")
     async def get_embeddings(self, texts: List[str]) -> List[List[float]]:
         if not self._embeddings_available:
             raise RuntimeError("embeddings disabled")
-        return await self.embed_model.aembed_documents(texts)
+        try:
+            return await self.embed_model.aembed_documents(texts)
+        except Exception as e:
+            if "No address associated with hostname" in str(
+                e
+            ) or "HF DNS failed" in str(e):
+                logger.warning("embeddings_dns_failed_disabling", error=str(e)[:300])
+                self._embeddings_available = False
+                raise RuntimeError("embeddings temporarily disabled") from e
+            raise
 
     @with_overload_retry(operation="extract")
     async def extract_skills(self, text: str, schema: type[BaseModel]) -> BaseModel:

@@ -126,21 +126,32 @@ class LinkedInGuestFetcher(BaseFetcher):
             return ""
         try:
             await page.wait_for_selector(
-                ".description__text, .show-more-less-html__markup", timeout=8000
+                ".description__text, .show-more-less-html__markup, .description",
+                timeout=8000,
             )
         except Exception:
             pass
         content = await page.content()
         soup = BeautifulSoup(content, "html.parser")
+        for sel in (
+            ".description__text",
+            ".show-more-less-html__markup",
+            ".description",
+            "section.description",
+        ):
+            desc = soup.select_one(sel)
+            if desc:
+                text = desc.get_text(separator="\n", strip=True)
+                if len(text) >= 100:
+                    return text[: C.JOB_DESC_MAX_CHARS]
         desc = soup.select_one(".description__text") or soup.select_one(
             ".show-more-less-html__markup"
         )
         text = desc.get_text(separator="\n", strip=True) if desc else ""
-        # Fresh listings sometimes render a truncated sibling instead
-        if len(text) < 200:
-            alt = soup.select_one(".description")
-            if alt:
-                text = alt.get_text(separator="\n", strip=True)
+        if len(text) < 100:
+            body_text = soup.get_text(separator="\n", strip=True)
+            if len(body_text) > 500:
+                return body_text[: C.JOB_DESC_MAX_CHARS]
         return text[: C.JOB_DESC_MAX_CHARS]
 
     def _parse_card(self, card) -> Optional[Dict[str, Any]]:

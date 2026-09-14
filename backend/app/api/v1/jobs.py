@@ -410,10 +410,11 @@ async def trigger_scrape(
             raise HTTPException(status_code=401, detail="Not authenticated")
         if not current_user.is_admin:
             raise HTTPException(status_code=403, detail="Admin required")
+        cooldown = timedelta(minutes=settings.SCRAPE_TRIGGER_COOLDOWN_MINUTES)
         if current_user.last_scrape_trigger_at:
             elapsed = datetime.utcnow() - current_user.last_scrape_trigger_at
-            if elapsed < timedelta(hours=1):
-                retry_after = int((timedelta(hours=1) - elapsed).total_seconds())
+            if elapsed < cooldown:
+                retry_after = int((cooldown - elapsed).total_seconds())
                 raise HTTPException(
                     status_code=429,
                     detail=f"Scrape cooldown: try again in {retry_after // 60}m {retry_after % 60}s",

@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     SCHEDULER_TIMEZONE: str = "UTC"
     SCRAPE_DEADLINE: Optional[str] = None
     SCRAPE_CRON_HOURS: str = "6,18"  # 6 AM and 6 PM UTC
+    SCRAPE_TRIGGER_COOLDOWN_MINUTES: int = 10
 
     # Email via plain SMTP (open-source: Python stdlib smtplib).
     # Works with any provider — Gmail (app password), Outlook, or self-hosted.

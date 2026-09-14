@@ -36,7 +36,7 @@ services:
       - key: SMTP_FROM
         sync: false
       - key: SCRAPE_NAUKRI_ENABLED
-        value: "False"
+        value: "True"
       - key: SCHEDULER_TIMEZONE
         value: Asia/Kolkata
       - key: SCRAPE_DEADLINE

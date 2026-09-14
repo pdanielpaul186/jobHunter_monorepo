@@ -16,9 +16,9 @@ import { ToastService } from '../../core/toast.service';
     <div class="border rounded p-3 mb-4">
       <h3 class="font-semibold mb-2">Profile</h3>
       <label class="block text-sm mb-1">Display name</label>
-      <input class="border p-2 w-full mb-3" [(ngModel)]="name" placeholder="Your name">
+      <input class="jh-input" [(ngModel)]="name" placeholder="Your name">
       <label class="block text-sm mb-1">Current title <span class="text-gray-500">(auto-filled from latest resume role — correct here if wrong)</span></label>
-      <input class="border p-2 w-full mb-1" [(ngModel)]="currentTitle" placeholder="e.g. Senior Data Analyst">
+      <input class="jh-input" [(ngModel)]="currentTitle" placeholder="e.g. Senior Data Analyst">
       @if (titleSource() === 'resume') { <p class="text-xs text-gray-500 mb-3">Taken from your latest resume upload.</p> }
       @else if (titleSource() === 'manual') { <p class="text-xs text-gray-500 mb-3">Manually set by you.</p> }
       @else { <p class="text-xs text-amber-600 mb-3">No title yet — upload a resume or type one here.</p> }
@@ -29,9 +29,9 @@ import { ToastService } from '../../core/toast.service';
     <div class="border rounded p-3">
       <h3 class="font-semibold mb-2">Job preferences</h3>
       <label class="block text-sm mb-1">Score threshold (0–100)</label>
-      <input class="border p-2 w-full mb-3" type="number" min="0" max="100" [(ngModel)]="threshold">
+      <input class="jh-input" type="number" min="0" max="100" [(ngModel)]="threshold">
       <label class="block text-sm mb-1">Locations (comma-separated)</label>
-      <input class="border p-2 w-full mb-3" [(ngModel)]="locationsStr" placeholder="Bangalore, Remote">
+      <input class="jh-input" [(ngModel)]="locationsStr" placeholder="Bangalore, Remote">
       <button class="bg-blue-600 text-white px-4 py-2 rounded" (click)="savePrefs()">Save preferences</button>
     </div>
 
@@ -40,8 +40,8 @@ import { ToastService } from '../../core/toast.service';
         <h3 class="font-semibold mb-2">Invite codes (admin)</h3>
         <p class="text-sm text-gray-500 mb-2">Create codes to share with the other 5–6 users. They paste it at signup.</p>
         <div class="flex gap-2 mb-3">
-          <input class="border p-2 flex-1" placeholder="Custom code (optional, auto if blank)" [(ngModel)]="newInviteCode">
-          <input class="border p-2 w-24" type="number" min="1" max="100" [(ngModel)]="inviteMaxUses">
+          <input class="jh-input" style="flex:1" placeholder="Custom code (optional, auto if blank)" [(ngModel)]="newInviteCode">
+          <input class="jh-input" style="width:6rem" type="number" min="1" max="100" [(ngModel)]="inviteMaxUses">
           <button class="bg-blue-600 text-white px-4 py-2 rounded" (click)="createInvite()">Create</button>
         </div>
         @if (invites().length) {

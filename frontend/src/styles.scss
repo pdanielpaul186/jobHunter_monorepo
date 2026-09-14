@@ -65,7 +65,12 @@ h1, h2, h3 { letter-spacing: -0.01em; }
   box-shadow: var(--jh-shadow);
 }
 
-/* ---------- forms ---------- */
+/* ---------- forms (unified) ---------- */
+.jh-field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.9rem; }
+.jh-field label { font-size: 0.85rem; font-weight: 600; color: var(--jh-gray); }
+.jh-form-row { display: flex; gap: 0.5rem; align-items: center; }
+.jh-form-row .jh-input { flex: 1; }
+.jh-input, .jh-select, .jh-textarea,
 input[type="text"], input[type="email"], input[type="password"],
 input[type="number"], input[type="file"], textarea, select {
   border: 1px solid #cbd5e1;
@@ -78,13 +83,33 @@ input[type="number"], input[type="file"], textarea, select {
   color: var(--jh-ink);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+.jh-input:focus, .jh-select:focus, .jh-textarea:focus,
 input:focus, textarea:focus, select:focus {
   outline: none;
   border-color: var(--jh-blue);
   box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
 }
-input[type="file"] { padding: 0.45rem 0.6rem; }
+input[type="file"].jh-input, input[type="file"] { padding: 0.45rem 0.6rem; }
 label { font-size: 0.85rem; font-weight: 600; color: var(--jh-gray); }
+
+/* legacy utility border/p-2 classes inside forms now defer to unified look */
+.jh-card input.border, .jh-card textarea.border, .jh-card select.border {
+  border-color: #cbd5e1;
+}
+
+/* ---------- skeletons ---------- */
+.jh-skeleton {
+  background: linear-gradient(90deg, #eef2ff 25%, #e2e8f0 50%, #eef2ff 75%);
+  background-size: 200% 100%;
+  animation: jh-shimmer 1.2s infinite;
+  border-radius: 0.6rem;
+}
+.jh-skeleton-text { height: 0.9rem; border-radius: 999px; }
+.jh-skeleton-card { height: 5.5rem; border-radius: 0.75rem; }
+@keyframes jh-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
 button {
   background: var(--jh-blue);
   color: #fff;

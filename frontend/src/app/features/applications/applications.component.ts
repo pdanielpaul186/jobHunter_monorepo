@@ -45,7 +45,18 @@ const NEXT_STATES: Record<string, string[]> = {
   </ng-template>
   <div class="p-4">
     <h1 class="text-2xl font-bold mb-4">Applications Kanban</h1>
-    <div class="grid md:grid-cols-5 gap-3">
+    @if (loading()) {
+      <div class="grid md:grid-cols-5 gap-3">
+        @for (i of [1,2,3,4,5]; track i) {
+          <div class="border rounded p-2 jh-drop-col">
+            <div class="jh-skeleton jh-skeleton-text" style="width:60%"></div>
+            <div class="jh-skeleton jh-skeleton-card mt-2"></div>
+            <div class="jh-skeleton jh-skeleton-card mt-2"></div>
+          </div>
+        }
+      </div>
+    } @else {
+      <div class="grid md:grid-cols-5 gap-3">
       @for (col of kanban(); track col.status) {
         <div class="border rounded p-2 jh-drop-col"
              [class.jh-drop-ok]="dragOverCol() === col.status && canDropOn(col.status)"
@@ -69,7 +80,8 @@ const NEXT_STATES: Record<string, string[]> = {
           }
         </div>
       }
-    </div>
+      </div>
+    }
   </div>
 
   @if (selected()) {
@@ -135,19 +147,25 @@ export class ApplicationsComponent implements OnInit {
   selected = signal<any>(null);
   dragged = signal<any>(null);
   dragOverCol = signal<string | null>(null);
+  loading = signal(true);
 
   ngOnInit() { this.refresh(); }
   refresh() {
-    this.http.get<any[]>(`${APP.apiBase}/applications/kanban`).subscribe({ next: k => {
-      for (const col of k || []) {
-        if (col.status === 'discovered') {
-          const sorted = [...(col.applications || [])].sort((x: any, y: any) => (y.score || 0) - (x.score || 0));
-          col.topApps = sorted.filter((a: any) => (a.score || 0) >= 70);
-          col.restApps = sorted.filter((a: any) => (a.score || 0) < 70);
+    this.loading.set(true);
+    this.http.get<any[]>(`${APP.apiBase}/applications/kanban`).subscribe({
+      next: k => {
+        for (const col of k || []) {
+          if (col.status === 'discovered') {
+            const sorted = [...(col.applications || [])].sort((x: any, y: any) => (y.score || 0) - (x.score || 0));
+            col.topApps = sorted.filter((a: any) => (a.score || 0) >= 70);
+            col.restApps = sorted.filter((a: any) => (a.score || 0) < 70);
+          }
         }
-      }
-      this.kanban.set(k || []);
-    }});
+        this.kanban.set(k || []);
+        this.loading.set(false);
+      },
+      error: () => this.loading.set(false),
+    });
   }
 
   nextStates(status: string): string[] { return NEXT_STATES[status] || []; }

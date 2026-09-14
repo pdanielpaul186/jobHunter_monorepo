@@ -26,18 +26,33 @@ class CamoufoxPool:
         self.request_times: List[float] = []
 
     async def start(self):
+        if not settings.SCRAPE_NAUKRI_ENABLED:
+            logger.info("camoufox_pool_skipped_naukri_disabled")
+            return
         async with self._lock:
             if self._browser is None:
-                launcher = AsyncCamoufox(
-                    headless=True,
-                    os="windows",
-                    humanize=True,
-                    locale="en-IN",
-                    block_webrtc=True,
-                )
-                self._browser = await launcher.__aenter__()
-                self._launcher = launcher
-                logger.info("camoufox_pool_started")
+                try:
+                    launcher = AsyncCamoufox(
+                        headless=True,
+                        os="windows",
+                        humanize=True,
+                        locale="en-IN",
+                        block_webrtc=True,
+                    )
+                    self._browser = await launcher.__aenter__()
+                    self._launcher = launcher
+                    logger.info("camoufox_pool_started")
+                except Exception as e:
+                    if (
+                        "not installed" in str(e).lower()
+                        and "camoufox fetch" in str(e).lower()
+                    ):
+                        logger.warning(
+                            "camoufox_not_installed_skipping",
+                            hint="Cloud image without Firefox — Naukri disabled (SCRAPE_NAUKRI_ENABLED=False).",
+                        )
+                        return
+                    raise
 
     async def stop(self):
         async with self._lock:

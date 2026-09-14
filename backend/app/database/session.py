@@ -10,13 +10,17 @@ settings = get_settings()
 
 
 def _async_url(url: str) -> str:
+    from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
+
     if url.startswith("postgres://"):
-        return url.replace("postgres://", "postgresql+asyncpg://", 1)
-    if url.startswith("postgresql+psycopg2://"):
-        return url.replace("postgresql+psycopg2://", "postgresql+asyncpg://", 1)
-    if url.startswith("postgresql://") and "+asyncpg" not in url:
-        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    return url
+        url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+    elif url.startswith("postgresql+psycopg2://"):
+        url = url.replace("postgresql+psycopg2://", "postgresql+asyncpg://", 1)
+    elif url.startswith("postgresql://") and "+asyncpg" not in url:
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    parsed = urlparse(url)
+    qs = [(k, v) for k, v in parse_qsl(parsed.query) if k.lower() != "pgbouncer"]
+    return urlunparse(parsed._replace(query=urlencode(qs)))
 
 
 def _sync_url(url: str) -> str:

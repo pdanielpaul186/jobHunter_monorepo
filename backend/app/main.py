@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+import asyncio
 import structlog
 
 from app.config import get_settings
@@ -39,14 +40,19 @@ async def lifespan(app: FastAPI):
             error=str(e),
             hint="Check DATABASE_URL: on Render use Supabase POOLER (Transaction, 6543, *.pooler.supabase.com?pgbouncer=true), not direct db.*.supabase.co (IPv6).",
         )
-    try:
-        await scraper_pool.start()
-    except Exception as e:
-        logger.warning("scraper_pool_start_failed", error=str(e))
-    try:
-        await camoufox_pool.start()
-    except Exception as e:
-        logger.warning("camoufox_pool_start_failed", error=str(e))
+
+    async def _warm_browsers():
+        try:
+            await scraper_pool.start()
+        except Exception as e:
+            logger.warning("scraper_pool_start_failed", error=str(e))
+        try:
+            await camoufox_pool.start()
+        except Exception as e:
+            logger.warning("camoufox_pool_start_failed", error=str(e))
+
+    asyncio.create_task(_warm_browsers())
+
     try:
         await start_scheduler()
     except Exception as e:

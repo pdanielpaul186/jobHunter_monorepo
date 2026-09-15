@@ -25,7 +25,7 @@ SendGrid/Mailjet SMTP ──digests──▶ users
 |---|---|---|
 | DB | Docker `pgvector/pg16` | Supabase Postgres + pgvector |
 | LLM | Ollama on `:11434` | **Groq** (`llama-3.1-8b-instant`, `llama-3.3-70b` fallback) — same `ModelClient` interface, switched by `LLM_BACKEND=groq` |
-| Embeddings | `nomic-embed-text` (Ollama) | **HF Inference** (`BAAI/bge-small-en-v1.5` via `api-inference.huggingface.co` → fallback `router.huggingface.co`, token `HF_API_TOKEN`) → if both DNS-fail, auto-switches to **local CPU** `sentence-transformers` (`bge-small-en-v1.5`) |
+| Embeddings | `nomic-embed-text` (Ollama) | **HF Inference** (`BAAI/bge-small-en-v1.5` via `api-inference.huggingface.co` → fallback `router.huggingface.co`, token `HF_API_TOKEN`) → if both DNS-fail, auto-switches to **local ONNX** `fastembed` (`bge-small-en-v1.5`, no Torch) |
 | Scrapers | Both (LinkedIn guest + Naukri Camoufox) | Both (Docker image bundles both browsers via `camoufox fetch`) |
 | Scheduler | APScheduler in-process | Same + GitHub Actions cron hitting `POST /jobs/scrape/trigger` with `X-Cron-Secret` |
 | Frontend | `ng serve :4200` proxied to `:8000` | Vercel Hobby, `/api/*` rewritten to Render |
@@ -173,6 +173,22 @@ Settings in `config.py`: `LLM_BACKEND, OLLAMA_BASE_URL, OLLAMA_*_MODEL, OLLAMA_T
 - **Output caps** (`constants.py`): `MAX_OUTPUT_TOKENS_EXTRACT=1000, RESUME=700, PREP=1500` bound worst-case CPU inference (2 tok/s class). `with_overload_retry` (502/429 + `temporarily overloaded` + `pgbouncer prepared-statement`) waits `OVERLOAD_WAIT_SECONDS=600` × `MAX_RETRIES=3` for transient overload; DNS disables embeddings fast instead of retrying overload.
 - **Resume LLM timeout**: `RESUME_LLM_TIMEOUT_SECONDS=300` single-call (see §8) — on expiry the pipeline falls back to keyword + heuristic title.
 - **Observability**: model calls are structured-logged; chat model + token counts surface via `api/v1/health` (`ollama` field reports Groq or Ollama reachability per `LLM_BACKEND`).
+
+### 4.5 What Are Embeddings? — Plain English + How *This* Project Uses Them
+
+**The idea in one line:** an embedding turns *meaning* into *math* — a piece of text (a job title + description, or your query `“backend with Python and AWS”`) is mapped to a point in 768-dimensional space (`Vector(768)`). Close points = close meaning, even when the words differ (`“container orchestration” ↔ “Kubernetes”`, `“JS” ↔ “JavaScript”`).
+
+**Analogy:** think of every job as a star in a 768-axis galaxy. `nomic-embed-text` (local) and `BAAI/bge-small-en-v1.5` (HF, cloud) are the telescopes that place the star. Two stars near each other share intent — not spelling.
+
+**Why not just tags?** Tag overlap (`match_skills`) decides the **board** (`threshold_met`, location-gated, IDF-weighted in `matcher.py`) — it’s strict and auditable. Embeddings power the **other** discovery path: **semantic search** (`GET /jobs/search?q=`), where a free-form sentence finds jobs by *idea* even with zero shared keywords. Score = `1 − cosine_distance(embedding)` via `pgvector`’s `ivfflat` index (`embedding vector_cosine_ops`), stored in `jobs.embedding` as `Vector(768)` (see §3).
+
+**In this codebase:**
+- **Where vectors come from:** `services/model_client.py`. Local: `OllamaEmbeddings(nomic-embed-text)` → `aembed_query`; Cloud: `_HFEmbeddings` POSTs `{inputs: text}` to `api-inference.huggingface.co/models/BAAI/bge-small-en-v1.5` (Bearer `HF_API_TOKEN`, fallback `router.huggingface.co`). On `No address`/DNS failure the client flips to a local ONNX fallback or fast-disables — Kanban never blocks on embeddings.
+- **What we embed, when:** at ingest, after `skills_required` is tagged, `get_embedding(title + " " + description[:~4k])` → `jobs.embedding`. Batched via `get_embeddings` when needed. Null embedding is allowed; `GET /jobs/search` then degrades to filtered/tag search.
+- **How we store & index:** `jobs.embedding Vector(768)` + `ivfflat … vector_cosine_ops` + `pg_extension vector` (created before `create_all` so pgbouncer DDL doesn’t poison the transaction). `health.py` checks `SELECT 1` and LLM reachability, not embedding health — embedding failure is intentionally non-fatal.
+- **Cost & control:** embeddings are the *non-critical* path — threshold, location, and soft-skill exclusion never depend on them. That’s why the board stays fast offline (Ollama) and still works in cloud when HF hiccups. Dimension, token caps, and timeouts remain tunable in `constants.py` (`EMBEDDING_DIM, JD_SNIPPET_CHARS, EMBEDDINGS_ENABLED`).
+
+**Showcase takeaway:** tag scoring = *precision* (you know why a job landed on your board); embeddings = *recall* (you find what you didn’t know how to name). One decides, the other discovers.
 
 ---
 

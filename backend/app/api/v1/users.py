@@ -184,6 +184,46 @@ async def get_dashboard_stats(
     }
 
 
+@router.delete("/admin/jobs", status_code=204)
+async def delete_all_jobs(
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from sqlalchemy import text
+    from app.database.models import Job
+
+    await db.execute(text("DELETE FROM job_scores"))
+    await db.execute(text("DELETE FROM applications"))
+    await db.execute(text("DELETE FROM interview_prep"))
+    await db.execute(text("DELETE FROM dismissed_jobs"))
+    await db.execute(text("DELETE FROM scraper_runs"))
+    await db.execute(text("DELETE FROM resume_versions"))
+    await db.execute(text("DELETE FROM jobs"))
+    await db.commit()
+
+
+@router.delete("/admin/jobs-and-resume", status_code=204)
+async def delete_jobs_and_resume(
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from sqlalchemy import text
+
+    await db.execute(text("DELETE FROM job_scores"))
+    await db.execute(text("DELETE FROM applications"))
+    await db.execute(text("DELETE FROM interview_prep"))
+    await db.execute(text("DELETE FROM dismissed_jobs"))
+    await db.execute(text("DELETE FROM scraper_runs"))
+    await db.execute(text("DELETE FROM resume_versions"))
+    await db.execute(text("DELETE FROM jobs"))
+    await db.execute(
+        text(
+            "UPDATE users SET resume_text=NULL, skills='[]', preferences = preferences - 'experience' - 'education' - 'projects' - 'certifications'"
+        )
+    )
+    await db.commit()
+
+
 @router.get("/admin/all", response_model=List[UserProfile])
 async def list_users(
     skip: int = 0,

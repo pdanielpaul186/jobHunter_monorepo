@@ -12,7 +12,12 @@ import { ToastService } from '../../core/toast.service';
   template: `
   <div class="jh-page max-w-2xl">
     <h1 class="text-2xl font-bold mb-4">Settings</h1>
+    <div class="flex gap-2 mb-4">
+      <button [class.bg-blue-600]="activeTab()==='general'" [class.text-white]="activeTab()==='general'" class="border px-4 py-2 rounded" (click)="activeTab.set('general')">General</button>
+      <button [class.bg-red-600]="activeTab()==='danger'" [class.text-white]="activeTab()==='danger'" class="border px-4 py-2 rounded" (click)="activeTab.set('danger')">Danger zone</button>
+    </div>
 
+    @if (activeTab()==='general') {
     <div class="border rounded p-3 mb-4">
       <h3 class="font-semibold mb-2">Profile</h3>
       <label class="block text-sm mb-1">Display name</label>
@@ -56,6 +61,44 @@ import { ToastService } from '../../core/toast.service';
         } @else { <p class="text-sm text-gray-500">No codes yet.</p> }
       </div>
     }
+    }
+
+    @if (activeTab()==='danger') {
+      <div class="border rounded p-3 mb-4" style="border:2px solid #dc2626">
+        <h3 class="font-semibold mb-2" style="color:#dc2626">Danger zone</h3>
+        <p class="text-sm text-gray-600 mb-4">Irreversible deletions. Your account stays — only selected data is wiped.</p>
+
+        <div class="border rounded p-3 mb-3">
+          <h4 class="font-semibold">Delete all jobs</h4>
+          <p class="text-sm text-gray-500 mb-2">Removes every job, score, application, and scraper run. Keeps your resume, skills, and preferences.</p>
+          @if (dangerConfirm()!=='jobs') {
+            <button class="bg-red-600 text-white px-4 py-2 rounded" (click)="dangerConfirm.set('jobs'); dangerInput=''">Delete all jobs</button>
+          } @else {
+            <p class="text-sm font-semibold mb-2">Type <span class="font-mono">DELETE</span> to confirm:</p>
+            <div class="flex gap-2">
+              <input class="jh-input" placeholder="DELETE" [(ngModel)]="dangerInput">
+              <button class="bg-red-600 text-white px-4 py-2 rounded" [disabled]="dangerInput!=='DELETE'" (click)="deleteJobs()">Confirm</button>
+              <button class="border px-4 py-2 rounded" (click)="dangerConfirm.set(null)">Cancel</button>
+            </div>
+          }
+        </div>
+
+        <div class="border rounded p-3">
+          <h4 class="font-semibold">Delete resume and jobs</h4>
+          <p class="text-sm text-gray-500 mb-2">Removes all jobs plus your resume text, skills, and resume history. Resets experience/education/projects stored with the resume. Keeps name, email, threshold, and locations.</p>
+          @if (dangerConfirm()!=='jobsAndResume') {
+            <button class="bg-red-600 text-white px-4 py-2 rounded" (click)="dangerConfirm.set('jobsAndResume'); dangerInput=''">Delete resume and jobs</button>
+          } @else {
+            <p class="text-sm font-semibold mb-2">Type <span class="font-mono">DELETE</span> to confirm:</p>
+            <div class="flex gap-2">
+              <input class="jh-input" placeholder="DELETE" [(ngModel)]="dangerInput">
+              <button class="bg-red-600 text-white px-4 py-2 rounded" [disabled]="dangerInput!=='DELETE'" (click)="deleteJobsAndResume()">Confirm</button>
+              <button class="border px-4 py-2 rounded" (click)="dangerConfirm.set(null)">Cancel</button>
+            </div>
+          }
+        </div>
+      </div>
+    }
   </div>
   `,
 })
@@ -67,6 +110,9 @@ export class SettingsComponent implements OnInit {
   isAdmin = signal(false);
   invites = signal<any[]>([]);
   newInviteCode = ''; inviteMaxUses = 1;
+  activeTab = signal<'general' | 'danger'>('general');
+  dangerConfirm = signal<null | 'jobs' | 'jobsAndResume'>(null);
+  dangerInput = '';
 
   ngOnInit() {
     this.http.get<any>(`${APP.apiBase}/users/me`).subscribe({ next: u => {
@@ -94,6 +140,19 @@ export class SettingsComponent implements OnInit {
   copyCode(code: string) {
     navigator.clipboard.writeText(code);
     this.toast.success(`Copied ${code} ✓`);
+  }
+
+  deleteJobs() {
+    this.http.delete(`${APP.apiBase}/users/admin/jobs`).subscribe({
+      next: () => { this.toast.success('All jobs deleted ✓'); this.dangerConfirm.set(null); this.dangerInput=''; },
+      error: err => this.toast.error(err.error?.detail || 'Delete failed'),
+    });
+  }
+  deleteJobsAndResume() {
+    this.http.delete(`${APP.apiBase}/users/admin/jobs-and-resume`).subscribe({
+      next: () => { this.toast.success('Jobs and resume deleted ✓'); this.dangerConfirm.set(null); this.dangerInput=''; },
+      error: err => this.toast.error(err.error?.detail || 'Delete failed'),
+    });
   }
 
   save() {

@@ -200,10 +200,14 @@ async def trigger_manual_scrape(
             logger.warning("cooldown_set_failed", error=str(e)[:150])
 
 
-async def _scrape_queries() -> tuple[list, list]:
-    """Build search queries from users' SKILL tags (not titles — same work, different
-    title should still match). Rotates through the skill list each run so all skills
-    get covered over time. Falls back to roles/titles, then defaults."""
+async def _scrape_queries(source: str | None = None) -> tuple[list, list]:
+    """Build search queries from users' SKILL tags.
+
+    LinkedIn: primary + secondary rotate (broad coverage).
+    Naukri: primary / preferred skills only — secondary are additional, not mandatory,
+    so scraping them wastes the 20/hr budget and floods with weak matches.
+    Falls back to roles/titles, then defaults.
+    """
     from app.database.models import User, ScraperRun
 
     primary: list = []
@@ -242,12 +246,14 @@ async def _scrape_queries() -> tuple[list, list]:
                 out.append(k)
         return out
 
-    # Primary skills lead the rotation so they get searched first and most often
-    ordered = dedupe(primary + secondary)
+    is_naukri = source == "naukri"
+    if is_naukri and primary:
+        ordered = dedupe(primary)
+    else:
+        ordered = dedupe(primary + secondary)
     role_words, locations = dedupe(role_words), dedupe(locations)
 
     if ordered:
-        # Rotate: each run searches the next slice so every skill gets covered
         try:
             async with get_db_context() as db:
                 total_runs = (
@@ -352,7 +358,7 @@ async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
             await db.commit()
 
         try:
-            keywords, locations = await _scrape_queries()
+            keywords, locations = await _scrape_queries(source)
             logger.info(
                 "scrape_queries", source=source, keywords=keywords, locations=locations
             )

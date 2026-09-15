@@ -201,12 +201,11 @@ async def trigger_manual_scrape(
 
 
 async def _scrape_queries(source: str | None = None) -> tuple[list, list]:
-    """Build search queries from users' SKILL tags.
+    """Build search queries from users' PRIMARY / preferred SKILL tags only.
 
-    LinkedIn: primary + secondary rotate (broad coverage).
-    Naukri: primary / preferred skills only — secondary are additional, not mandatory,
-    so scraping them wastes the 20/hr budget and floods with weak matches.
-    Falls back to roles/titles, then defaults.
+    Secondary skills are additional, not mandatory — scraping them wastes the
+    hourly budget on weak matches on both platforms. Falls back to roles/titles,
+    then defaults when no primary exists.
     """
     from app.database.models import User, ScraperRun
 
@@ -246,11 +245,7 @@ async def _scrape_queries(source: str | None = None) -> tuple[list, list]:
                 out.append(k)
         return out
 
-    is_naukri = source == "naukri"
-    if is_naukri and primary:
-        ordered = dedupe(primary)
-    else:
-        ordered = dedupe(primary + secondary)
+    ordered = dedupe(primary) if primary else []
     role_words, locations = dedupe(role_words), dedupe(locations)
 
     if ordered:

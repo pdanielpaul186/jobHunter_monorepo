@@ -10,13 +10,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir --upgrade pip \
  && pip install --no-cache-dir -r requirements.txt
-RUN camoufox fetch && chown -R root:root /root/.cache/camoufox 2>/dev/null || camoufox fetch || true
-RUN mkdir -p /home/appuser/.cache && cp -r /root/.cache/camoufox /home/appuser/.cache/ 2>/dev/null || true
+
+RUN useradd -m appuser
+RUN camoufox fetch || true
+RUN mkdir -p /home/appuser/.camoufox /home/appuser/.cache && \
+    cp -r /root/.camoufox /home/appuser/ 2>/dev/null || true && \
+    cp -r /root/.cache/camoufox /home/appuser/.cache/ 2>/dev/null || true && \
+    cp -r /root/.cache/camoufox/* /home/appuser/.camoufox/ 2>/dev/null || true && \
+    chown -R appuser:appuser /home/appuser
 
 COPY backend/ ./backend/
 WORKDIR /app/backend
+RUN chown -R appuser:appuser /app
 
-RUN useradd -m appuser && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000

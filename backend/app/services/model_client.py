@@ -88,56 +88,23 @@ class _HFEmbeddings:
         return [await self.aembed_query(t) for t in texts]
 
 
-class _LocalFastEmbed:
-    def __init__(self):
-        from fastembed import TextEmbedding
-
-        logger.info("local_fastembed_loading", model=settings.HF_EMBED_MODEL)
-        self.model = TextEmbedding(model_name=settings.HF_EMBED_MODEL)
-        logger.info("local_fastembed_ready")
-
-    async def aembed_query(self, text: str) -> List[float]:
-        import asyncio
-
-        loop = asyncio.get_event_loop()
-        vec = await loop.run_in_executor(
-            None, lambda: self.model.embed([text]).__next__().tolist()
-        )
-        return vec
-
-    async def aembed_documents(self, texts: List[str]) -> List[List[float]]:
-        import asyncio
-
-        loop = asyncio.get_event_loop()
-        vecs = await loop.run_in_executor(None, lambda: list(self.model.embed(texts)))
-        return [v.tolist() for v in vecs]
-
-
 class ModelClient:
     def __init__(self):
         if _is_groq():
             if not settings.EMBEDDINGS_ENABLED:
                 logger.warning("embeddings_disabled_in_cloud")
                 self._embeddings_available = False
+            elif settings.HF_API_TOKEN:
+                try:
+                    self.embed_model = _HFEmbeddings()
+                    self._embeddings_available = True
+                    logger.info("embeddings_backend", backend="hf_api")
+                except Exception as e:
+                    logger.warning("hf_embeddings_init_failed", error=str(e))
+                    self._embeddings_available = False
             else:
-                if settings.HF_API_TOKEN:
-                    try:
-                        self.embed_model = _HFEmbeddings()
-                        self._embeddings_available = True
-                        logger.info("embeddings_backend", backend="hf_api")
-                    except Exception as e:
-                        logger.warning("hf_embeddings_init_failed", error=str(e))
-                        self._embeddings_available = False
-                else:
-                    try:
-                        self.embed_model = _LocalFastEmbed()
-                        self._embeddings_available = True
-                        logger.info(
-                            "embeddings_backend", backend="local_fastembed_no_token"
-                        )
-                    except Exception as e:
-                        logger.warning("local_fastembed_init_failed", error=str(e))
-                        self._embeddings_available = False
+                logger.warning("embeddings_disabled_no_token")
+                self._embeddings_available = False
         else:
             from langchain_ollama import OllamaEmbeddings
 
@@ -164,25 +131,10 @@ class ModelClient:
             return await self.embed_model.aembed_query(text)
         except Exception as e:
             msg = str(e).lower()
-            if (
-                "no address associated with hostname" in msg
-                or "hf dns failed" in msg
-                or "hf embedding failed" in msg
-            ):
-                logger.warning("embedding_hf_failed_trying_local", error=str(e)[:300])
-                try:
-                    self.embed_model = _LocalFastEmbed()
-                    self._embeddings_available = True
-                    logger.info("embedding_switched_to_local")
-                    return await self.embed_model.aembed_query(text)
-                except Exception as le:
-                    logger.warning(
-                        "embedding_local_fallback_failed", error=str(le)[:300]
-                    )
-                    self._embeddings_available = False
-                    raise RuntimeError(
-                        "embeddings failed, local fallback also failed"
-                    ) from le
+            if "no address associated with hostname" in msg or "hf dns failed" in msg:
+                logger.warning("embedding_dns_failed_disabling", error=str(e)[:300])
+                self._embeddings_available = False
+                raise RuntimeError("embeddings temporarily disabled due to DNS") from e
             raise
 
     async def get_embeddings(self, texts: List[str]) -> List[List[float]]:
@@ -192,25 +144,12 @@ class ModelClient:
             return await self.embed_model.aembed_documents(texts)
         except Exception as e:
             msg = str(e).lower()
-            if (
-                "no address associated with hostname" in msg
-                or "hf dns failed" in msg
-                or "hf embedding failed" in msg
-            ):
+            if "no address associated with hostname" in msg or "hf dns failed" in msg:
                 logger.warning(
-                    "embedding_hf_failed_trying_local_batch", error=str(e)[:300]
+                    "embeddings_dns_failed_disabling_batch", error=str(e)[:300]
                 )
-                try:
-                    self.embed_model = _LocalFastEmbed()
-                    self._embeddings_available = True
-                    logger.info("embedding_switched_to_local_batch")
-                    return await self.embed_model.aembed_documents(texts)
-                except Exception as le:
-                    logger.warning(
-                        "embedding_local_fallback_failed_batch", error=str(le)[:300]
-                    )
-                    self._embeddings_available = False
-                    raise RuntimeError("embeddings failed") from le
+                self._embeddings_available = False
+                raise RuntimeError("embeddings temporarily disabled") from e
             raise
 
     @with_overload_retry(operation="extract")

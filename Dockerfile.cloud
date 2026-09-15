@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir --upgrade pip \
  && pip install --no-cache-dir -r requirements.txt
 
 RUN useradd -m appuser
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5')" || echo "fastembed pre-cache skipped"
 RUN camoufox fetch || true
 RUN mkdir -p /home/appuser/.camoufox /home/appuser/.cache && \
     cp -r /root/.camoufox /home/appuser/ 2>/dev/null || true && \

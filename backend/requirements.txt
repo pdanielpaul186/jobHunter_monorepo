@@ -29,8 +29,6 @@ langchain-community==0.3.23
 ollama==0.4.4
 langchain-ollama==0.2.0
 langchain-groq==0.3.2
-sentence-transformers==5.1.0
-huggingface-hub==0.33.1
 
 # Scraping
 playwright==1.48.0

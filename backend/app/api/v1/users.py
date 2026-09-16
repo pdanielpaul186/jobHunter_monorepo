@@ -16,6 +16,8 @@ from app.schemas import (
     JobFilters,
     JobListResponse,
     ScraperStatusResponse,
+    ScrapeSchedule,
+    ScrapeScheduleUpdate,
 )
 from app.utils.skills import normalize_skills
 
@@ -182,6 +184,57 @@ async def get_dashboard_stats(
             "score_threshold", C.DEFAULT_SCORE_THRESHOLD
         ),
     }
+
+
+@router.get("/me/scrape-schedule", response_model=ScrapeSchedule)
+async def get_scrape_schedule(current_user: User = Depends(get_current_user)):
+    prefs = current_user.preferences or {}
+    return ScrapeSchedule(
+        enabled=prefs.get("scrape_enabled", True),
+        times=prefs.get("scrape_times", ["08:00", "20:00"]),
+        timezone=prefs.get("scrape_timezone", "Asia/Kolkata"),
+    )
+
+
+@router.put("/me/scrape-schedule", response_model=ScrapeSchedule)
+async def update_scrape_schedule(
+    data: ScrapeScheduleUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    prefs = dict(current_user.preferences or {})
+    if data.enabled is not None:
+        prefs["scrape_enabled"] = data.enabled
+    if data.times is not None:
+        cleaned = []
+        for t in data.times:
+            t = str(t).strip()
+            try:
+                h, m = t.split(":")
+                h, m = int(h), int(m)
+                if 0 <= h <= 23 and 0 <= m <= 59:
+                    cleaned.append(f"{h:02d}:{m:02d}")
+            except Exception:
+                continue
+        prefs["scrape_times"] = cleaned or ["08:00"]
+    if data.timezone is not None:
+        prefs["scrape_timezone"] = data.timezone.strip() or "Asia/Kolkata"
+    validated = UserPreferences(
+        **{
+            **prefs,
+            "scrape_enabled": prefs.get("scrape_enabled", True),
+            "scrape_times": prefs.get("scrape_times", ["08:00", "20:00"]),
+            "scrape_timezone": prefs.get("scrape_timezone", "Asia/Kolkata"),
+        }
+    )
+    current_user.preferences = validated.model_dump()
+    await db.commit()
+    await db.refresh(current_user)
+    return ScrapeSchedule(
+        enabled=prefs.get("scrape_enabled", True),
+        times=prefs.get("scrape_times", ["08:00", "20:00"]),
+        timezone=prefs.get("scrape_timezone", "Asia/Kolkata"),
+    )
 
 
 @router.delete("/admin/jobs", status_code=204)

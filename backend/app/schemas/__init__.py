@@ -94,6 +94,22 @@ class UserPreferences(BaseModel):
     education: List[Dict[str, Any]] = []
     projects: List[Dict[str, Any]] = []
     certifications: List[Dict[str, Any]] = []
+    scrape_enabled: bool = True
+    scrape_times: List[str] = Field(default_factory=lambda: ["08:00", "20:00"])
+    scrape_timezone: str = "Asia/Kolkata"
+    show_archived: bool = False
+
+
+class ScrapeSchedule(BaseModel):
+    enabled: bool = True
+    times: List[str] = Field(default_factory=lambda: ["08:00", "20:00"])
+    timezone: str = "Asia/Kolkata"
+
+
+class ScrapeScheduleUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    times: Optional[List[str]] = None
+    timezone: Optional[str] = None
 
 
 class UserProfile(BaseModel):
@@ -233,6 +249,24 @@ class KanbanColumn(BaseModel):
     title: str
     applications: List[ApplicationResponse]
     count: int
+
+
+class ApplicationStatusHistoryResponse(BaseModel):
+    id: UUID
+    application_id: UUID
+    from_status: Optional[ApplicationStatus]
+    to_status: ApplicationStatus
+    changed_at: datetime
+    note: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ApplicationListResponse(BaseModel):
+    applications: List[ApplicationResponse]
+    total: int
+    page: int
+    page_size: int
 
 
 # Resume

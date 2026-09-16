@@ -1,6 +1,7 @@
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
+from uuid import UUID
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -159,6 +160,184 @@ async def shutdown_scheduler():
     if scheduler.running:
         scheduler.shutdown(wait=True)
     logger.info("scheduler_stopped")
+
+
+# ---------- Per-user schedule helpers (decoupled cron) ----------
+
+
+def _is_user_due(user, now_utc: datetime) -> bool:
+    from zoneinfo import ZoneInfo
+
+    prefs = user.preferences or {}
+    if not prefs.get("scrape_enabled", True):
+        return False
+    times = prefs.get("scrape_times") or ["08:00", "20:00"]
+    tz_str = (
+        prefs.get("scrape_timezone")
+        or getattr(settings, "SCHEDULER_TIMEZONE", "Asia/Kolkata")
+        or "UTC"
+    )
+    try:
+        tz = ZoneInfo(tz_str)
+    except Exception:
+        try:
+            tz = ZoneInfo("UTC")
+        except Exception:
+            return False
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    now_local = now_utc.astimezone(tz)
+    for tm in times:
+        try:
+            h, m = map(int, str(tm).strip().split(":"))
+            scheduled = now_local.replace(hour=h, minute=m, second=0, microsecond=0)
+            diff_min = (now_local - scheduled).total_seconds() / 60
+            if 0 <= diff_min < 15:
+                if user.last_scrape_trigger_at:
+                    last = user.last_scrape_trigger_at
+                    if last.tzinfo is None:
+                        last = last.replace(tzinfo=timezone.utc)
+                    last_local = last.astimezone(tz)
+                    if (
+                        last_local.date() == now_local.date()
+                        and last_local.strftime("%H:%M") == f"{h:02d}:{m:02d}"
+                    ):
+                        continue
+                return True
+        except Exception:
+            continue
+    return False
+
+
+async def get_due_users(db=None) -> list:
+    from app.database.models import User
+
+    close = False
+    if db is None:
+        from app.database.session import get_db_context as _ctx
+
+        ctx = _ctx()
+        db = await ctx.__aenter__()
+        close = True
+    try:
+        result = await db.execute(select(User).where(User.is_active == True))
+        users = result.scalars().all()
+        now = datetime.now(timezone.utc)
+        return [u for u in users if _is_user_due(u, now)]
+    finally:
+        if close:
+            try:
+                await ctx.__aexit__(None, None, None)
+            except Exception:
+                pass
+
+
+async def _scrape_queries_for_users(user_ids: list[str]) -> tuple[list, list]:
+    from app.database.models import User, ScraperRun
+
+    wanted_ids = set()
+    for uid in user_ids:
+        try:
+            wanted_ids.add(UUID(uid))
+        except Exception:
+            continue
+    primary: list = []
+    locations: list = []
+    role_words: list = []
+    try:
+        async with get_db_context() as db:
+            result = await db.execute(select(User).where(User.id.in_(wanted_ids)))
+            for user in result.scalars().all():
+                prefs = user.preferences or {}
+                locations.extend(prefs.get("locations") or [])
+                primary.extend(prefs.get("primary_skills") or [])
+                role_words.extend(prefs.get("roles") or [])
+                role_words.extend(prefs.get("keywords") or [])
+                if prefs.get("current_title"):
+                    role_words.append(prefs["current_title"])
+    except Exception as e:
+        logger.warning("scrape_queries_for_users_fallback", error=str(e)[:150])
+
+    def dedupe(items):
+        seen, out = set(), []
+        for i in items:
+            k = str(i).strip()
+            if k and k.lower() not in seen:
+                seen.add(k.lower())
+                out.append(k)
+        return out
+
+    ordered = dedupe(primary) if primary else []
+    role_words, locations = dedupe(role_words), dedupe(locations)
+    if ordered:
+        try:
+            async with get_db_context() as db:
+                total_runs = (
+                    await db.scalar(select(func.count()).select_from(ScraperRun)) or 0
+                )
+        except Exception:
+            total_runs = 0
+        width = C.FETCH_KEYWORDS_LIMIT
+        offset = (total_runs * width) % len(ordered)
+        rotated = ordered[offset:] + ordered[:offset]
+        keywords = rotated[:width]
+    else:
+        keywords = role_words or [
+            "software engineer",
+            "developer",
+            "data scientist",
+            "product manager",
+        ]
+    if not locations:
+        locations = ["India", "Remote", "Bangalore", "Mumbai"]
+    return keywords, locations
+
+
+async def run_scrape_for_users(
+    user_ids: list[str], source_filter: Optional[str] = None
+) -> int:
+    from app.database.models import User
+
+    if not user_ids:
+        return 0
+    uuids = []
+    for uid in user_ids:
+        try:
+            uuids.append(UUID(uid))
+        except Exception:
+            continue
+    async with get_db_context() as db:
+        result = await db.execute(select(User).where(User.id.in_(uuids)))
+        users = result.scalars().all()
+        for u in users:
+            u.last_scrape_trigger_at = datetime.utcnow()
+        await db.commit()
+        logger.info(
+            "per_user_scrape_start", users=[u.email for u in users], count=len(users)
+        )
+
+    keywords, locations = await _scrape_queries_for_users(user_ids)
+    logger.info(
+        "per_user_scrape_queries",
+        users=user_ids,
+        keywords=keywords,
+        locations=locations,
+    )
+
+    original_q = _scrape_queries
+
+    async def _patched(source=None):
+        return keywords, locations
+
+    import app.services.scheduler as _mod
+
+    _orig = _mod._scrape_queries
+    _mod._scrape_queries = _patched  # type: ignore
+    try:
+        total = await run_daily_scrape(source_filter)
+    finally:
+        _mod._scrape_queries = _orig
+    return total
 
 
 async def trigger_manual_scrape(

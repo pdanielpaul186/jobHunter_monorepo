@@ -237,6 +237,46 @@ class Application(Base):
     resume_version: Mapped[Optional["ResumeVersion"]] = relationship(
         foreign_keys=[resume_version_id]
     )
+    history: Mapped[List["ApplicationStatusHistory"]] = relationship(
+        foreign_keys="[ApplicationStatusHistory.application_id]",
+        order_by="ApplicationStatusHistory.changed_at",
+        cascade="all, delete-orphan",
+        lazy="select",
+    )
+
+
+class ApplicationStatusHistory(Base):
+    __tablename__ = "application_status_history"
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    application_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("applications.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    from_status: Mapped[Optional[ApplicationStatus]] = mapped_column(
+        SQLEnum(ApplicationStatus), nullable=True
+    )
+    to_status: Mapped[ApplicationStatus] = mapped_column(
+        SQLEnum(ApplicationStatus), nullable=False, index=True
+    )
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False
+    )
+    changed_by: Mapped[Optional[UUID]] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        Index("idx_app_history_app_changed", "application_id", "changed_at"),
+    )
+
+    application: Mapped["Application"] = relationship(foreign_keys=[application_id])
+    user: Mapped[Optional["User"]] = relationship(foreign_keys=[changed_by])
 
 
 class InviteCode(Base):

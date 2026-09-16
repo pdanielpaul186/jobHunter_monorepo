@@ -1,11 +1,15 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_ROOT_ENV = str(Path(__file__).resolve().parents[2] / ".env")
+_BACKEND_ENV = str(Path(__file__).resolve().parents[1] / ".env")
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(_ROOT_ENV, _BACKEND_ENV, ".env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -35,7 +39,14 @@ class Settings(BaseSettings):
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # CORS
-    CORS_ORIGINS: list[str] = ["http://localhost:4200", "http://localhost:3000"]
+    CORS_ORIGINS: list[str] = [
+        "http://localhost:4200",
+        "http://localhost:3000",
+        "http://localhost:8080",
+        "http://127.0.0.1:4200",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:8080",
+    ]
 
     # LLM backend: "ollama" locally, "groq" in cloud (set LLM_BACKEND=groq)
     LLM_BACKEND: str = "ollama"
@@ -54,6 +65,8 @@ class Settings(BaseSettings):
     EMBEDDINGS_ENABLED: bool = True
     REGISTRATION_MODE: str = "invite"
     CRON_SECRET: Optional[str] = None
+    ENABLE_SCHEDULER: bool = True
+    EXTERNAL_CRON_ENABLED: bool = False
 
     # Scraper
     SCRAPE_LINKEDIN_ENABLED: bool = True

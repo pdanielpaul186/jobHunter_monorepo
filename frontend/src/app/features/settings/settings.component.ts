@@ -43,7 +43,37 @@ import { ToastService } from '../../core/toast.service';
         <p class="text-xs mt-1" style="color:var(--jh-muted)">Jobs below this go to Review. Above → discovered → action needed.</p>
         <label class="block text-xs font-semibold mt-3" style="color:var(--jh-gray)">Locations (comma-separated)</label>
         <input class="jh-input mt-1" [(ngModel)]="locationsStr" placeholder="Bangalore, Remote">
+        <label class="flex items-center gap-2 mt-3 pt-3 border-t" style="border-color:var(--jh-line); color:var(--jh-gray)">
+          <input type="checkbox" class="!w-auto" [(ngModel)]="showArchived" />
+          <span class="text-sm font-semibold">Show archived column in Kanban</span>
+          <span class="text-xs ml-auto" style="color:var(--jh-muted)">{{ showArchived ? 'Visible' : 'Hidden (default)' }}</span>
+        </label>
+        <p class="text-xs mt-1" style="color:var(--jh-muted)">Archive is hidden by default. Enable to view/restore archived jobs.</p>
         <button class="mt-3" (click)="savePrefs()">Save preferences</button>
+      </div>
+
+      <div class="jh-card mt-4">
+        <h3 class="font-bold">Scrape schedule <span class="text-xs font-normal px-2 py-0.5 rounded-full" style="background:var(--jh-blue-soft); color:var(--jh-blue)">per-user cron</span></h3>
+        <p class="text-xs mt-1" style="color:var(--jh-muted)">When the worker scrapes for you. External cron ticks every 15 min and runs only if you're due. Turn off to pause.</p>
+        <label class="flex items-center gap-2 mt-3 text-sm font-semibold" style="color:var(--jh-gray)">
+          <input type="checkbox" class="!w-auto" [checked]="scrapeEnabled()" (change)="scrapeEnabled.set($any($event.target).checked)" /> Enabled
+        </label>
+        <label class="block text-xs font-semibold mt-3" style="color:var(--jh-gray)">Times (comma-separated HH:MM, 24h)</label>
+        <input class="jh-input mt-1" [(ngModel)]="scrapeTimesStr" placeholder="08:00, 20:00">
+        <label class="block text-xs font-semibold mt-3" style="color:var(--jh-gray)">Timezone</label>
+        <select class="jh-input mt-1" [(ngModel)]="scrapeTimezone">
+          <option value="Asia/Kolkata">Asia/Kolkata</option>
+          <option value="Asia/Dubai">Asia/Dubai</option>
+          <option value="UTC">UTC</option>
+          <option value="Europe/London">Europe/London</option>
+          <option value="America/New_York">America/New_York</option>
+          <option value="America/Los_Angeles">America/Los_Angeles</option>
+        </select>
+        <div class="flex gap-2 mt-3">
+          <button (click)="saveSchedule()" [disabled]="scheduleSaving()">{{ scheduleSaving() ? 'Saving…' : 'Save schedule' }}</button>
+          @if (scheduleSaved()) { <span class="text-sm font-medium self-center" style="color:var(--jh-green)">Saved ✓ — next tick will honor it</span> }
+        </div>
+        @if (scheduleError()) { <p class="text-xs mt-2" style="color:var(--jh-red)">{{ scheduleError() }}</p> }
       </div>
 
       @if (isAdmin()) {
@@ -106,11 +136,13 @@ export class SettingsComponent implements OnInit {
   private http = inject(HttpClient);
   private toast = inject(ToastService);
   name=''; currentTitle=''; titleSource=signal<'resume'|'manual'|'none'>('none');
-  threshold=70; locationsStr=''; saving=signal(false); saved=signal(false);
+  threshold=70; locationsStr=''; showArchived=false; saving=signal(false); saved=signal(false);
   isAdmin=signal(false); invites=signal<any[]>([]); newInviteCode=''; inviteMaxUses=1;
   activeTab=signal<'general'|'danger'>('general');
   dangerConfirm=signal<null|'jobs'|'jobsAndResume'>(null); dangerInput='';
   private initialTitle=''; private hasResume=false;
+  scrapeEnabled=signal(true); scrapeTimesStr='08:00, 20:00'; scrapeTimezone='Asia/Kolkata';
+  scheduleSaving=signal(false); scheduleSaved=signal(false); scheduleError=signal('');
 
   ngOnInit() {
     this.http.get<any>(`${APP.apiBase}/users/me`).subscribe({ next: u=>{
@@ -119,11 +151,16 @@ export class SettingsComponent implements OnInit {
       this.initialTitle=this.currentTitle;
       this.threshold=u.preferences?.score_threshold??70;
       this.locationsStr=(u.preferences?.locations||[]).join(', ');
+      this.showArchived=!!u.preferences?.show_archived;
       this.hasResume=!!(u.resume_text || (u.skills||[]).length);
       this.titleSource.set(!this.currentTitle ? 'none' : (this.hasResume && this.currentTitle===this.initialTitle ? 'resume' : 'manual'));
       this.isAdmin.set(!!u.is_admin);
       if(u.is_admin) this.loadInvites();
     }});
+    this.http.get<any>(`${APP.apiBase}/users/me/scrape-schedule`).subscribe({
+      next: s=>{ this.scrapeEnabled.set(s.enabled ?? true); this.scrapeTimesStr=(s.times||['08:00','20:00']).join(', '); this.scrapeTimezone=s.timezone||'Asia/Kolkata'; },
+      error: ()=>{},
+    });
   }
 
   loadInvites() { this.http.get<any[]>(`${APP.apiBase}/auth/invites`).subscribe({ next: l=>this.invites.set(l||[]) }); }
@@ -152,9 +189,18 @@ export class SettingsComponent implements OnInit {
   }
 
   savePrefs() {
-    this.http.put(`${APP.apiBase}/users/me/preferences`, { score_threshold:this.threshold, locations:this.locationsStr.split(',').map(s=>s.trim()).filter(Boolean), current_title:this.currentTitle||null }).subscribe({
+    this.http.put(`${APP.apiBase}/users/me/preferences`, { score_threshold:this.threshold, locations:this.locationsStr.split(',').map(s=>s.trim()).filter(Boolean), current_title:this.currentTitle||null, show_archived: this.showArchived }).subscribe({
       next: ()=>this.toast.success('Preferences saved ✓'),
       error: ()=>this.toast.error('Could not save preferences.'),
+    });
+  }
+
+  saveSchedule() {
+    this.scheduleSaving.set(true); this.scheduleSaved.set(false); this.scheduleError.set('');
+    const times = this.scrapeTimesStr.split(',').map(s=>s.trim()).filter(Boolean);
+    this.http.put(`${APP.apiBase}/users/me/scrape-schedule`, { enabled: this.scrapeEnabled(), times, timezone: this.scrapeTimezone }).subscribe({
+      next: ()=>{ this.scheduleSaving.set(false); this.scheduleSaved.set(true); this.toast.success('Scrape schedule saved ✓'); },
+      error: err=>{ this.scheduleSaving.set(false); this.scheduleError.set(err.error?.detail || 'Could not save schedule'); this.toast.error('Could not save schedule'); },
     });
   }
 }

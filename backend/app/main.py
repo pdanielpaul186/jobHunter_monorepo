@@ -7,7 +7,7 @@ import structlog
 
 from app.config import get_settings
 from app.database.session import init_db, close_db
-from app.api.v1 import jobs, applications, resume, interview, users, health, auth
+from app.api.v1 import jobs, applications, resume, interview, users, health, auth, cron
 from app.services.scheduler import start_scheduler, shutdown_scheduler
 
 settings = get_settings()
@@ -53,10 +53,15 @@ async def lifespan(app: FastAPI):
 
     asyncio.create_task(_warm_browsers())
 
-    try:
-        await start_scheduler()
-    except Exception as e:
-        logger.warning("scheduler_start_failed", error=str(e))
+    if getattr(settings, "ENABLE_SCHEDULER", True) and not getattr(
+        settings, "EXTERNAL_CRON_ENABLED", False
+    ):
+        try:
+            await start_scheduler()
+        except Exception as e:
+            logger.warning("scheduler_start_failed", error=str(e))
+    else:
+        logger.info("scheduler_skipped", reason="external_cron_or_disabled")
     yield
     try:
         await shutdown_scheduler()
@@ -124,6 +129,7 @@ app.include_router(jobs.router, prefix=settings.API_V1_PREFIX)
 app.include_router(applications.router, prefix=settings.API_V1_PREFIX)
 app.include_router(resume.router, prefix=settings.API_V1_PREFIX)
 app.include_router(interview.router, prefix=settings.API_V1_PREFIX)
+app.include_router(cron.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")

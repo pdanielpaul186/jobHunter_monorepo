@@ -1,0 +1,22 @@
+name: Per-user scrape tick
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tick per-user scraper
+        run: |
+          set -e
+          URL="${{ secrets.API_URL }}/api/v1/cron/tick"
+          echo "Ticking $URL"
+          curl -fsS -X POST \
+            -H "X-Cron-Secret: ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            "$URL" | tee /tmp/tick.json
+          cat /tmp/tick.json

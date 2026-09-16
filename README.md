@@ -38,6 +38,17 @@ Angular (http://localhost:8080) ←→ FastAPI (http://localhost:8000) ←→ Po
 | Email | SMTP (Mailjet/Gmail/any) |
 | Local Run | Docker Compose (6 services) |
 
+## Documentation
+
+| Doc | Description |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | System overview, multi-agent flow, data model, scoring pipeline |
+| [Local Deployment](docs/deployment.md) | **Detailed local infra, step-by-step Docker setup, verification & troubleshooting** |
+| [Legacy Cloud Deploy](docs/deploy.md) | Previous Render + Vercel + Supabase guide (now disabled) |
+| [Per-User Cron Setup](docs/CRON_SETUP.md) | Worker tick, free cron options (GitHub Actions, cron-job.org, pg_cron) |
+
+> Browse all docs in [`docs/`](docs/) — start with [Local Deployment](docs/deployment.md) to run on your machine.
+
 ## Project Structure
 ```
 job-hunter/
@@ -57,6 +68,7 @@ job-hunter/
 │   ├── src/app/                    # features: dashboard, review, job-detail, applications, resume, prep, settings, processes
 │   ├── nginx.conf                  # proxies /api → backend:8000, SPA fallback
 │   └── Dockerfile                  # multi-stage node → nginx
+├── docs/                           # ← see Documentation table above
 ├── docker-compose.yml              # postgres + redis + ollama + backend + worker + frontend
 ├── .env.example                    # copy to .env, local defaults
 ├── init-pgvector.sql

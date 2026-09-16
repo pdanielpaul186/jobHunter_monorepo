@@ -285,7 +285,6 @@ async def update_application(
                 detail=f"Invalid transition from {app.status.value} to {data.status.value}",
             )
 
-        # Backtrack detection: order till applied
         order = {
             ApplicationStatus.DISCOVERED: 0,
             ApplicationStatus.APPLIED: 1,
@@ -297,22 +296,6 @@ async def update_application(
         is_backtrack = order.get(data.status, 99) < order.get(prev_status, 99)
         now = datetime.utcnow()
         if is_backtrack:
-            from app.database.models import ApplicationStatusHistory
-
-            hist_res = await db.execute(
-                select(ApplicationStatusHistory)
-                .where(ApplicationStatusHistory.application_id == app.id)
-                .order_by(ApplicationStatusHistory.changed_at.asc())
-            )
-            hist_rows = hist_res.scalars().all()
-            keep_until = -1
-            for idx, h in enumerate(hist_rows):
-                if h.to_status == data.status:
-                    keep_until = idx
-            to_delete = hist_rows[keep_until + 1 :] if keep_until >= 0 else hist_rows
-            for h in to_delete:
-                await db.delete(h)
-            # Clear timestamps for statuses being left
             if data.status == ApplicationStatus.APPLIED:
                 app.interview_scheduled_at = None
                 app.offer_received_at = None
@@ -325,12 +308,6 @@ async def update_application(
                 app.interview_scheduled_at = None
                 app.offer_received_at = None
                 app.rejected_at = None
-            elif data.status == ApplicationStatus.REJECTED:
-                # back to rejected shouldn't clear? keep as is
-                pass
-            app.status = data.status
-            # For backtrack, history is truncated to target — do not add new entry for the backtrack itself
-            # This satisfies "history must be deleted too" — forward progress is removed
         else:
             if data.status == ApplicationStatus.APPLIED:
                 app.applied_at = now
@@ -340,19 +317,19 @@ async def update_application(
                 app.offer_received_at = now
             elif data.status == ApplicationStatus.REJECTED:
                 app.rejected_at = now
-            app.status = data.status
-            from app.database.models import ApplicationStatusHistory
+        app.status = data.status
+        from app.database.models import ApplicationStatusHistory
 
-            db.add(
-                ApplicationStatusHistory(
-                    application_id=app.id,
-                    from_status=prev_status,
-                    to_status=data.status,
-                    changed_at=now,
-                    changed_by=current_user.id,
-                    note=data.notes,
-                )
+        db.add(
+            ApplicationStatusHistory(
+                application_id=app.id,
+                from_status=prev_status,
+                to_status=data.status,
+                changed_at=now,
+                changed_by=current_user.id,
+                note=data.notes,
             )
+        )
 
     if data.notes is not None:
         app.notes = data.notes

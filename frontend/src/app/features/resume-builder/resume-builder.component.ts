@@ -11,68 +11,112 @@ import { ToastService } from '../../core/toast.service';
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-  <div class="jh-page max-w-2xl">
-    <h1 class="text-2xl font-bold mb-4">Resume & Skills</h1>
+  <div class="jh-page max-w-3xl">
+    <h1 class="text-2xl font-extrabold tracking-tight" style="color:var(--jh-ink)">Resume & Skills</h1>
+    <p class="text-sm mt-1 mb-4" style="color:var(--jh-muted)">Upload → tune skills → re-match. Three steps, no duplicate saves.</p>
 
-    <div class="jh-card mb-4">
-      <h3 class="font-semibold mb-2">1. Upload resume (PDF/DOCX)</h3>
-      <p class="text-xs text-gray-500 mb-2">Extraction runs in the background — you'll be taken to a live progress page.</p>
-      <input type="file" accept=".pdf,.docx,.doc" (change)="onFile($event)">
-      @if (uploadError()) { <p class="text-sm text-red-600 mt-2">{{ uploadError() }}</p> }
+    <div class="flex gap-2 mb-4">
+      @for (s of steps; track s.id) {
+        <button class="flex-1 py-2.5 rounded-xl border text-sm font-semibold transition-colors"
+          [style.background]="step()===s.id ? 'var(--jh-blue)' : 'var(--jh-card)'"
+          [style.color]="step()===s.id ? '#fff' : 'var(--jh-gray)'"
+          [style.borderColor]="step()===s.id ? 'var(--jh-blue)' : 'var(--jh-line)'"
+          (click)="step.set(s.id)">{{ s.label }}</button>
+      }
     </div>
 
-    @if (loading()) {
-      <div class="jh-card mb-4">
-        <div class="jh-skeleton jh-skeleton-text" style="width:40%"></div>
-        <div class="jh-skeleton jh-skeleton-text mt-2" style="width:100%;height:2.2rem"></div>
-      </div>
-      <div class="jh-card mb-4">
-        <div class="jh-skeleton jh-skeleton-text" style="width:30%"></div>
-        <div class="jh-skeleton jh-skeleton-card mt-2"></div>
-        <div class="jh-skeleton jh-skeleton-card mt-2"></div>
-      </div>
-    } @else {
-      <div class="jh-card mb-4">
-        <h3 class="font-semibold mb-2">2. Current title</h3>
-        <p class="text-xs text-gray-500 mb-2">Auto-filled from your latest role on upload — correct it here if wrong.</p>
-        <input class="jh-input" [(ngModel)]="currentTitle" placeholder="e.g. Senior Data Analyst">
-        <div class="mt-2"><button (click)="saveTitle()">Save title</button>
-        @if (titleSaved()) { <span class="text-green-600 text-sm ml-2">Saved ✓</span> }</div>
-      </div>
-
-      <div class="jh-card mb-4">
-        <div class="flex justify-between items-center mb-2">
-          <h3 class="font-semibold">3. My skills ({{ skills().length }})</h3>
-          <button (click)="saveSkills()" [disabled]="saving()">Save skills</button>
+    @if (step()===1) {
+      <div class="jh-card">
+        <h3 class="font-bold">1 · Upload resume</h3>
+        <p class="text-sm mt-1" style="color:var(--jh-muted)">PDF or DOCX. Extraction runs in background — you'll see live progress.</p>
+        <div class="mt-4 border-2 border-dashed rounded-xl p-6 text-center" style="border-color:var(--jh-line); background:color-mix(in srgb, var(--jh-bg) 60%, var(--jh-card))">
+          <input type="file" accept=".pdf,.docx,.doc" (change)="onFile($event)" class="block w-full max-w-xs mx-auto" />
+          <p class="text-xs mt-2" style="color:var(--jh-muted)">Drop or choose file · max ~5 MB</p>
         </div>
-        <p class="text-xs text-gray-500 mb-2">Jobs match on skill names present in the description — you decide what to apply for. Merged automatically on upload; add or remove freely here. Star skills as <strong>primary</strong> — searches prioritize them.</p>
-        @if (skillsSaved()) { <p class="text-green-600 text-sm mb-2">Saved ✓ — scores update after re-matching.</p> }
-        <div class="flex gap-2 mb-2" style="flex-wrap:wrap">
-          @for (s of skills(); track s) {
-            <span class="jh-tag" [class.jh-tag-primary]="isPrimary(s)">{{ s }}
-              <button class="jh-tag-star" (click)="togglePrimary(s)" [title]="isPrimary(s) ? 'Unmark primary' : 'Mark primary'">{{ isPrimary(s) ? '★' : '☆' }}</button>
-              <button class="jh-tag-x" (click)="removeSkill(s)">✕</button>
-            </span>
-          }
-          @empty { <span class="text-sm text-gray-500">No skills yet — upload a resume or add below.</span> }
-        </div>
-        @if (primary().length) { <p class="text-xs text-gray-500 mb-2">Primary: {{ primary().join(', ') }}</p> }
-        <h3 class="font-semibold mt-2 mb-1">Skill confidence — from your apply history</h3>
-        <p class="text-xs text-gray-500 mb-2">How often each skill appeared in jobs you applied, interviewed, or won. High bars = proven winners worth leaning on for the next apply.</p>
-        @for (c of confidence(); track c.skill) {
-          <div class="mb-1">
-            <div class="flex justify-between text-xs"><span>{{ c.skill }}</span><span class="text-gray-500">{{ c.confidence }}% · {{ c.applied }} applied · {{ c.interview }} interviews · {{ c.offered }} offers</span></div>
-            <div class="jh-progress" style="height:0.6rem"><div class="jh-progress-bar" [style.width.%]="c.confidence"></div></div>
+        @if (uploadError()) { <p class="text-sm mt-3 px-3 py-2 rounded-lg" style="background:var(--jh-red-soft); color:var(--jh-red)">{{ uploadError() }}</p> }
+        @if (versions().length) {
+          <div class="mt-4">
+            <h4 class="font-semibold text-sm">Recent versions</h4>
+            <div class="grid gap-2 mt-2">
+              @for (v of versions().slice(0,3); track v.id) {
+                <div class="flex justify-between items-center border rounded-lg px-3 py-2 text-sm" style="border-color:var(--jh-line)">
+                  <span>{{ v.template_name }} · {{ v.created_at | date:'short' }}</span>
+                  <span class="flex gap-2">
+                    @if (v.pdf_url) { <a [href]="v.pdf_url" target="_blank" class="underline" style="color:var(--jh-blue)">PDF</a> }
+                    @if (v.docx_url) { <a [href]="v.docx_url" target="_blank" class="underline" style="color:var(--jh-blue)">DOCX</a> }
+                  </span>
+                </div>
+              }
+            </div>
           </div>
-      } @empty {
-        <p class="text-xs text-gray-500">No history yet — bars fill in as you apply.</p>
-      }
-      <div class="flex gap-2 mt-2">
-        <input class="jh-input" [(ngModel)]="newName" placeholder="Add a skill, Enter to add" (keyup.enter)="addSkill()" style="flex:2">
-        <button (click)="addSkill()">Add</button>
+        }
       </div>
-      <div class="mt-2"><button (click)="rescore()">Re-match jobs against my skills</button>
-      @if (rescoreMsg()) { <span class="text-sm text-gray-500 ml-2">{{ rescoreMsg() }}</span> }</div>
+    }
+
+    @if (step()===2) {
+      @if (loading()) {
+        <div class="jh-card"><div class="jh-skeleton h-5 w-1/3"></div><div class="jh-skeleton h-10 mt-3"></div><div class="jh-skeleton h-24 mt-3"></div></div>
+      } @else {
+        <div class="jh-card mb-4">
+          <h3 class="font-bold">Current title</h3>
+          <p class="text-xs mt-1" style="color:var(--jh-muted)">Auto-filled from latest upload — correct if wrong. Saved together with skills below.</p>
+          <input class="jh-input mt-3" [(ngModel)]="currentTitle" placeholder="e.g. Senior Data Analyst" />
+          @if (titleSaved()) { <p class="text-xs mt-2 font-medium" style="color:var(--jh-green)">Title queued — save skills to persist ✓</p> }
+        </div>
+
+        <div class="jh-card">
+          <div class="flex justify-between items-start gap-3">
+            <div>
+              <h3 class="font-bold">My skills ({{ skills().length }})</h3>
+              <p class="text-xs mt-1" style="color:var(--jh-muted)">Star <strong>primary</strong> skills — searches prioritize them. One save for everything.</p>
+            </div>
+            <button (click)="saveAll()" [disabled]="saving()" class="shrink-0">{{ saving() ? 'Saving…' : 'Save all' }}</button>
+          </div>
+          @if (skillsSaved()) { <p class="text-sm mt-2 font-medium" style="color:var(--jh-green)">Saved ✓ — re-matching now improves scores.</p> }
+          <div class="flex gap-1.5 flex-wrap mt-3">
+            @for (s of skills(); track s) {
+              <span class="jh-tag" [class.jh-tag-primary]="isPrimary(s)">{{ s }}
+                <button class="jh-tag-star" (click)="togglePrimary(s)" [title]="isPrimary(s) ? 'Unmark primary' : 'Mark primary'">{{ isPrimary(s) ? '★' : '☆' }}</button>
+                <button class="jh-tag-x" (click)="removeSkill(s)">✕</button>
+              </span>
+            }
+            @empty { <span class="text-sm" style="color:var(--jh-muted)">No skills yet — upload or add below.</span> }
+          </div>
+          @if (primary().length) { <p class="text-xs mt-2" style="color:var(--jh-muted)">Primary: {{ primary().join(', ') }}</p> }
+
+          <h4 class="font-semibold text-sm mt-4">Skill confidence</h4>
+          <p class="text-xs" style="color:var(--jh-muted)">How often each skill appeared in jobs you applied/interviewed/won.</p>
+          <div class="mt-2 space-y-2">
+            @for (c of confidence(); track c.skill) {
+              <div>
+                <div class="flex justify-between text-xs"><span class="font-medium" style="color:var(--jh-ink)">{{ c.skill }}</span><span style="color:var(--jh-muted)">{{ c.confidence }}% · {{ c.applied }} applied</span></div>
+                <div class="jh-progress !h-2 mt-1"><div class="jh-progress-bar" [style.width.%]="c.confidence" [style.background]="c.confidence >= 60 ? 'var(--jh-green)' : c.confidence >= 30 ? 'var(--jh-amber)' : 'var(--jh-blue)'"></div></div>
+              </div>
+            } @empty { <p class="text-xs" style="color:var(--jh-muted)">No history yet — bars fill as you apply.</p> }
+          </div>
+
+          <div class="flex gap-2 mt-4">
+            <input class="jh-input flex-1" [(ngModel)]="newName" placeholder="Add a skill, Enter to add" (keyup.enter)="addSkill()" />
+            <button class="jh-btn-ghost" (click)="addSkill()">Add</button>
+          </div>
+          <div class="flex gap-2 mt-3">
+            <button class="jh-btn-ghost !text-sm" (click)="rescore()">Re-match jobs</button>
+            @if (rescoreMsg()) { <span class="text-xs self-center" style="color:var(--jh-muted)">{{ rescoreMsg() }}</span> }
+          </div>
+        </div>
+      }
+    }
+
+    @if (step()===3) {
+      <div class="jh-card text-center py-6">
+        <h3 class="font-bold">3 · Preview & re-match</h3>
+        <p class="text-sm mt-1" style="color:var(--jh-muted)">Everything saved in Step 2. Trigger a re-match to update scores across jobs.</p>
+        <div class="flex justify-center gap-2 mt-4">
+          <button (click)="rescore()">Re-match now</button>
+          <button class="jh-btn-ghost" (click)="step.set(2)">Back to skills</button>
+        </div>
+        @if (rescoreMsg()) { <p class="text-sm mt-3" style="color:var(--jh-muted)">{{ rescoreMsg() }}</p> }
+        <p class="text-xs mt-4" style="color:var(--jh-muted)">Tailored resume PDF/DOCX per job lives on each application card → open any job to generate.</p>
       </div>
     }
   </div>
@@ -82,104 +126,71 @@ export class ResumeBuilderComponent implements OnInit {
   private http = inject(HttpClient);
   private toast = inject(ToastService);
   private router = inject(Router);
+  steps = [{ id:1, label:'1 · Upload' }, { id:2, label:'2 · Skills' }, { id:3, label:'3 · Preview' }];
+  step = signal(1);
   skills = signal<string[]>([]);
   primary = signal<string[]>([]);
   currentTitle = '';
   newName = '';
   saving = signal(false); skillsSaved = signal(false); titleSaved = signal(false);
   uploadError = signal(''); rescoreMsg = signal('');
-
   confidence = signal<any[]>([]);
+  versions = signal<any[]>([]);
   loading = signal(true);
 
-  ngOnInit() { this.loadProfile(); }
+  ngOnInit() { this.loadProfile(); this.loadVersions(); }
+
+  loadVersions() { this.http.get<any[]>(`${APP.apiBase}/resume/versions`).subscribe({ next: v=>this.versions.set(v||[]) }); }
 
   loadProfile() {
-    let pending = 2;
-    const done = () => { if (--pending === 0) this.loading.set(false); };
-    this.http.get<any>(`${APP.apiBase}/users/me`).subscribe({
-      next: u => {
-        this.currentTitle = u.preferences?.current_title || '';
-        this.skills.set([...(u.skills || [])]);
-        this.primary.set([...(u.preferences?.primary_skills || [])]);
-      },
-      error: () => done(),
-      complete: done,
-    });
-    this.http.get<any[]>(`${APP.apiBase}/users/me/skill-confidence`).subscribe({
-      next: c => this.confidence.set(c || []),
-      error: () => done(),
-      complete: done,
-    });
+    let pending=2; const done=()=>{ if(--pending===0) this.loading.set(false); };
+    this.http.get<any>(`${APP.apiBase}/users/me`).subscribe({ next: u=>{ this.currentTitle=u.preferences?.current_title||''; this.skills.set([...(u.skills||[])]); this.primary.set([...(u.preferences?.primary_skills||[])]); }, error: done, complete: done });
+    this.http.get<any[]>(`${APP.apiBase}/users/me/skill-confidence`).subscribe({ next: c=>this.confidence.set(c||[]), error: done, complete: done });
   }
 
-  isPrimary(name: string): boolean {
-    return this.primary().some(p => p.toLowerCase() === name.toLowerCase());
-  }
-
-  togglePrimary(name: string) {
-    if (this.isPrimary(name)) {
-      this.primary.update(list => list.filter(p => p.toLowerCase() !== name.toLowerCase()));
-    } else {
-      this.primary.update(list => [...list, name]);
-    }
-    this.skillsSaved.set(false);
+  isPrimary(n:string): boolean { return this.primary().some(p=>p.toLowerCase()===n.toLowerCase()); }
+  togglePrimary(n:string) {
+    if (this.isPrimary(n)) this.primary.update(l=>l.filter(p=>p.toLowerCase()!==n.toLowerCase()));
+    else this.primary.update(l=>[...l, n]);
+    this.skillsSaved.set(false); this.titleSaved.set(false);
   }
 
   onFile(ev: Event) {
-    const file = (ev.target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    const form = new FormData();
-    form.append('file', file);
-    this.uploadError.set('');
-    this.http.post<any>(`${APP.apiBase}/resume/upload`, form).subscribe({
-      next: res => { this.toast.info('Upload accepted — extracting…'); this.router.navigate(['/extraction', res.task_id]); },
-      error: err => { this.uploadError.set(err.error?.detail || 'Upload failed.'); this.toast.error('Upload failed.'); },
-    });
-  }
-
-  saveTitle() {
-    this.http.put(`${APP.apiBase}/users/me/preferences`, { current_title: this.currentTitle || null }).subscribe({
-      next: () => { this.titleSaved.set(true); this.toast.success('Title saved ✓'); },
+    const f=(ev.target as HTMLInputElement).files?.[0]; if(!f) return;
+    const fd=new FormData(); fd.append('file', f); this.uploadError.set('');
+    this.http.post<any>(`${APP.apiBase}/resume/upload`, fd).subscribe({
+      next: res=>{ this.toast.info('Upload accepted — extracting…'); this.router.navigate(['/extraction', res.task_id]); },
+      error: err=>{ this.uploadError.set(err.error?.detail||'Upload failed.'); this.toast.error('Upload failed.'); },
     });
   }
 
   addSkill() {
-    const name = this.newName.trim().replace(/\s+/g, ' ');
-    if (!name) return;
-    if (!this.skills().some(s => s.toLowerCase() === name.toLowerCase())) {
-      this.skills.update(list => [...list, name]);
-    }
-    this.newName = ''; this.skillsSaved.set(false);
+    const n=this.newName.trim().replace(/\s+/g,' '); if(!n) return;
+    if (!this.skills().some(s=>s.toLowerCase()===n.toLowerCase())) this.skills.update(l=>[...l, n]);
+    this.newName=''; this.skillsSaved.set(false);
   }
+  removeSkill(n:string) { this.skills.update(l=>l.filter(s=>s!==n)); this.primary.update(l=>l.filter(p=>p.toLowerCase()!==n.toLowerCase())); this.skillsSaved.set(false); }
 
-  removeSkill(name: string) {
-    this.skills.update(list => list.filter(s => s !== name));
-    this.primary.update(list => list.filter(p => p.toLowerCase() !== name.toLowerCase()));
-    this.skillsSaved.set(false);
-  }
-
-  saveSkills() {
+  saveAll() {
     this.saving.set(true);
-    // Keep primary list consistent with surviving skills
-    const valid = this.primary().filter(p => this.skills().some(s => s.toLowerCase() === p.toLowerCase()));
+    const valid=this.primary().filter(p=>this.skills().some(s=>s.toLowerCase()===p.toLowerCase()));
     this.http.put<string[]>(`${APP.apiBase}/users/me/skills`, this.skills()).subscribe({
-      next: list => {
+      next: list=> {
         this.skills.set(list);
-        this.http.put(`${APP.apiBase}/users/me/preferences`, { primary_skills: valid }).subscribe({
-          next: () => { this.primary.set(valid); this.saving.set(false); this.skillsSaved.set(true); this.toast.success('Skills saved ✓'); },
-          error: () => { this.saving.set(false); this.toast.error('Could not save skills.'); },
+        this.http.put(`${APP.apiBase}/users/me/preferences`, { primary_skills: valid, current_title: this.currentTitle||null }).subscribe({
+          next: ()=>{ this.primary.set(valid); this.saving.set(false); this.skillsSaved.set(true); this.titleSaved.set(false); this.toast.success('Saved ✓'); },
+          error: ()=>{ this.saving.set(false); this.toast.error('Could not save.'); },
         });
       },
-      error: () => this.saving.set(false),
+      error: ()=>{ this.saving.set(false); this.toast.error('Could not save skills.'); },
     });
   }
 
   rescore() {
     this.rescoreMsg.set('Re-matching in background…');
-    this.http.post(`${APP.apiBase}/jobs/rescore`, {}).subscribe({
-      next: (r: any) => { this.rescoreMsg.set(r.detail || 'Started.'); this.toast.success('Re-matching started ✓'); },
-      error: () => { this.rescoreMsg.set('Could not start re-matching.'); this.toast.error('Could not start re-matching.'); },
+    this.http.post<any>(`${APP.apiBase}/jobs/rescore`, {}).subscribe({
+      next: r=>{ this.rescoreMsg.set(r.detail||'Started.'); this.toast.success('Re-matching started ✓'); },
+      error: ()=>{ this.rescoreMsg.set('Could not start.'); this.toast.error('Could not re-match.'); },
     });
   }
 }

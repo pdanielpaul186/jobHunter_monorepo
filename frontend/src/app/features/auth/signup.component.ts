@@ -11,33 +11,44 @@ import { ToastService } from '../../core/toast.service';
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
-  <div class="jh-page"><div class="jh-card max-w-sm mx-auto">
-    <h1 class="text-2xl font-bold mb-4">Create account</h1>
-    <p class="text-sm text-gray-500 mb-4">First account becomes admin. Others need an invite code.</p>
-    <input class="jh-input" placeholder="Name" [(ngModel)]="name">
-    <input class="jh-input" placeholder="Email" [(ngModel)]="email">
-    <input class="jh-input" type="password" placeholder="Password (min 8 chars)" [(ngModel)]="password">
-    <input class="jh-input" placeholder="Invite code (if required)" [(ngModel)]="inviteCode">
-    <button class="bg-blue-600 text-white px-4 py-2 rounded w-full" (click)="signup()" [disabled]="busy()">Sign up</button>
-    @if (error()) { <p class="text-red-600 mt-2">{{ error() }}</p> }
-    <p class="mt-4 text-sm">Have an account? <a routerLink="/login" class="text-blue-600 underline">Log in</a></p>
-  </div></div>
+  <div class="min-h-screen flex items-center justify-center p-4" style="background:var(--jh-bg)">
+    <div class="jh-card w-full max-w-sm">
+      <div class="text-center mb-6">
+        <div class="w-10 h-10 rounded-xl mx-auto flex items-center justify-center text-white font-extrabold" style="background:var(--jh-blue)">JH</div>
+        <h1 class="text-xl font-extrabold mt-3" style="color:var(--jh-ink)">Create account</h1>
+        <p class="text-sm" style="color:var(--jh-muted)">First account becomes admin. Others need an invite code.</p>
+      </div>
+      <label class="block text-xs font-semibold mb-1" style="color:var(--jh-gray)">Name</label>
+      <input class="jh-input" placeholder="Ada Lovelace" [(ngModel)]="name">
+      <label class="block text-xs font-semibold mt-3 mb-1" style="color:var(--jh-gray)">Email</label>
+      <input class="jh-input" type="email" placeholder="ada@example.com" [(ngModel)]="email">
+      <label class="block text-xs font-semibold mt-3 mb-1" style="color:var(--jh-gray)">Password</label>
+      <div class="relative">
+        <input class="jh-input pr-10" [type]="show ? 'text' : 'password'" placeholder="Min 8 chars" [(ngModel)]="password">
+        <button type="button" class="!absolute right-1 top-1 !px-2 !py-1 !bg-transparent !shadow-none !text-xs" style="color:var(--jh-muted)" (click)="show=!show">{{ show ? 'Hide' : 'Show' }}</button>
+      </div>
+      <label class="block text-xs font-semibold mt-3 mb-1" style="color:var(--jh-gray)">Invite code <span class="font-normal" style="color:var(--jh-muted)">(if required)</span></label>
+      <input class="jh-input" placeholder="e.g. JOBS-2026" [(ngModel)]="inviteCode">
+      <button class="w-full mt-4" (click)="signup()" [disabled]="busy()">{{ busy() ? 'Creating…' : 'Create account' }}</button>
+      @if (error()) { <p class="text-sm mt-3 px-3 py-2 rounded-lg text-center" style="background:var(--jh-red-soft); color:var(--jh-red)">{{ error() }}</p> }
+      <p class="mt-4 text-sm text-center" style="color:var(--jh-muted)">Have an account? <a routerLink="/login" class="font-semibold underline" style="color:var(--jh-blue)">Log in</a></p>
+    </div>
+  </div>
   `,
 })
 export class SignupComponent {
-  private http = inject(HttpClient);
-  private toast = inject(ToastService);
-  private router = inject(Router);
-  name = ''; email = ''; password = ''; inviteCode = '';
-  error = signal(''); busy = signal(false);
-
+  private http=inject(HttpClient); private toast=inject(ToastService); private router=inject(Router);
+  name=''; email=''; password=''; inviteCode=''; show=false;
+  error=signal(''); busy=signal(false);
   signup() {
+    if (!this.email || !this.password) { this.error.set('Email and password required.'); return; }
+    if (this.password.length < 8) { this.error.set('Password must be at least 8 characters.'); return; }
     this.busy.set(true); this.error.set('');
-    const body: any = { name: this.name, email: this.email, password: this.password };
-    if (this.inviteCode.trim()) body.invite_code = this.inviteCode.trim();
+    const body:any={name:this.name, email:this.email, password:this.password};
+    if(this.inviteCode.trim()) body.invite_code=this.inviteCode.trim();
     this.http.post(`${APP.apiBase}/auth/register`, body).subscribe({
-      next: () => { this.busy.set(false); this.toast.success('Account created — please log in ✓'); this.router.navigate(['/login']); },
-      error: err => { this.busy.set(false); this.error.set(err.error?.detail || 'Signup failed — invite code required?'); },
+      next: ()=>{ this.busy.set(false); this.toast.success('Account created — please log in ✓'); this.router.navigate(['/login']); },
+      error: err=>{ this.busy.set(false); this.error.set(err.error?.detail||'Signup failed — invite code required?'); },
     });
   }
 }

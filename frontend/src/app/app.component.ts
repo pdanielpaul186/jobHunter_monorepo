@@ -1,7 +1,8 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal, OnInit, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
+import { Router, RouterOutlet, RouterLink, NavigationEnd } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
+import { filter } from 'rxjs';
 import { ToastService } from './core/toast.service';
 import { AuthService } from './core/auth.service';
 import { APP } from './core/constants';
@@ -9,36 +10,167 @@ import { APP } from './core/constants';
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, CommonModule],
+  imports: [RouterOutlet, RouterLink, CommonModule],
   template: `
-  <nav class="jh-nav">
-    <a routerLink="/dashboard" class="brand">🦞 Job Hunter</a>
-    <a routerLink="/dashboard" routerLinkActive="jh-nav-active">Dashboard</a>
-    <a routerLink="/review" routerLinkActive="jh-nav-active">Review</a>
-    <a routerLink="/applications" routerLinkActive="jh-nav-active">Applications</a>
-    <a routerLink="/resume" routerLinkActive="jh-nav-active">Resume</a>
-    <a routerLink="/processes" routerLinkActive="jh-nav-active">Processes</a>
-    <a routerLink="/settings" routerLinkActive="jh-nav-active">Settings</a>
-    <span style="flex:1"></span>
-    @if (auth.isLoggedIn()) {
-      <button class="jh-btn-small" (click)="logout()">Log off</button>
-    }
-  </nav>
-  <router-outlet></router-outlet>
-  <div class="jh-toasts">
-    @for (t of toast.toasts(); track t.id) {
-      <div class="jh-toast jh-toast-{{ t.kind }}" (click)="toast.dismiss(t.id)">
-        {{ t.kind === 'success' ? '✓' : t.kind === 'error' ? '✕' : 'ℹ' }} {{ t.text }}
+  @if (!auth.isLoggedIn()) {
+    <router-outlet></router-outlet>
+  } @else {
+    <div class="min-h-screen flex bg-[var(--jh-bg)]">
+      @if (sidebarOpen()) {
+        <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-20 lg:hidden" (click)="sidebarOpen.set(false)"></div>
+      }
+      <aside [class]="'fixed inset-y-0 left-0 z-30 w-64 flex flex-col border-r transition-transform duration-200 lg:translate-x-0 ' + (sidebarOpen() ? 'translate-x-0' : '-translate-x-full')"
+             style="background:var(--jh-card); border-color:var(--jh-line)">
+        <div class="h-14 flex items-center gap-2 px-4 border-b shrink-0" style="border-color:var(--jh-line)">
+          <div class="w-8 h-8 rounded-lg flex items-center justify-center text-white font-extrabold text-sm" style="background:var(--jh-blue)">JH</div>
+          <span class="font-extrabold tracking-tight" style="color:var(--jh-ink)">Job Hunter</span>
+          <button class="ml-auto lg:hidden !p-2 !bg-transparent !shadow-none" style="color:var(--jh-muted)" (click)="sidebarOpen.set(false)" aria-label="Close menu">✕</button>
+        </div>
+        <nav class="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
+          @for (item of navItems; track item.path) {
+            <a [routerLink]="item.path"
+               (click)="sidebarOpen.set(false)"
+               class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-[0.88rem] font-medium no-underline transition-colors"
+               style="color:var(--jh-gray)"
+               [style.background]="isActive(item.path) ? 'var(--jh-blue)' : 'transparent'"
+               [style.color]="isActive(item.path) ? '#fff' : 'var(--jh-gray)'">
+              <span class="w-5 text-center text-[1.05rem] leading-none">{{ item.icon }}</span>
+              {{ item.label }}
+            </a>
+          }
+        </nav>
+        <div class="p-3 border-t" style="border-color:var(--jh-line)">
+          <div class="flex items-center gap-3 px-2 py-2">
+            <div class="w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-xs shrink-0" style="background:var(--jh-blue)">{{ initials() }}</div>
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-semibold truncate" style="color:var(--jh-ink)">{{ userName() || 'Account' }}</div>
+              <div class="text-xs truncate" style="color:var(--jh-muted)">{{ userEmail() || '' }}</div>
+            </div>
+          </div>
+          <button class="jh-btn-ghost w-full mt-2 !text-xs" (click)="logout()">Log off</button>
+        </div>
+      </aside>
+
+      <div class="flex-1 lg:pl-64 min-w-0 flex flex-col min-h-screen">
+        <header class="sticky top-0 z-10 flex items-center gap-2 h-14 px-4 border-b backdrop-blur-md" style="background:color-mix(in srgb, var(--jh-card) 88%, transparent); border-color:var(--jh-line)">
+          <button class="lg:hidden !p-2 !bg-transparent !shadow-none text-lg" style="color:var(--jh-ink)" (click)="sidebarOpen.set(!sidebarOpen())" aria-label="Open menu">☰</button>
+          <div class="hidden sm:flex items-center gap-2 text-sm" style="color:var(--jh-muted)">
+            <span class="font-medium" style="color:var(--jh-ink)">{{ currentTitle() }}</span>
+            <span class="opacity-40">·</span>
+            <span class="hidden md:inline">Track, tailor, and prep — all in one place.</span>
+          </div>
+          <span class="flex-1"></span>
+          <button class="jh-btn-ghost !p-2 !w-auto" (click)="toggleTheme()" [attr.aria-label]="dark() ? 'Switch to light' : 'Switch to dark'" title="Toggle theme">
+            {{ dark() ? '☀︎' : '☾' }}
+          </button>
+        </header>
+        <main class="flex-1 min-w-0">
+          <router-outlet></router-outlet>
+        </main>
       </div>
-    }
-  </div>
+    </div>
+  }
+  @if (!auth.isLoggedIn()) {
+    <div class="jh-toasts">
+      @for (t of toast.toasts(); track t.id) {
+        <div class="jh-toast jh-toast-{{ t.kind }}" (click)="toast.dismiss(t.id)">
+          {{ t.kind === 'success' ? '✓' : t.kind === 'error' ? '✕' : 'ℹ' }} {{ t.text }}
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="jh-toasts">
+      @for (t of toast.toasts(); track t.id) {
+        <div class="jh-toast jh-toast-{{ t.kind }}" (click)="toast.dismiss(t.id)">
+          {{ t.kind === 'success' ? '✓' : t.kind === 'error' ? '✕' : 'ℹ' }} {{ t.text }}
+        </div>
+      }
+    </div>
+  }
   `,
 })
-export class AppComponent {
+export class AppComponent implements OnInit {
   toast = inject(ToastService);
   auth = inject(AuthService);
   private http = inject(HttpClient);
   private router = inject(Router);
+
+  sidebarOpen = signal(false);
+  dark = signal(false);
+  userName = signal<string | null>(null);
+  userEmail = signal<string | null>(null);
+  currentTitle = signal('Dashboard');
+
+  navItems = [
+    { label: 'Dashboard', path: '/dashboard', icon: '◧', exact: false },
+    { label: 'Review', path: '/review', icon: '◎', exact: false },
+    { label: 'Applications', path: '/applications', icon: '▭', exact: false },
+    { label: 'Resume', path: '/resume', icon: '≡', exact: false },
+    { label: 'Processes', path: '/processes', icon: '⚙', exact: false },
+    { label: 'Settings', path: '/settings', icon: '⬡', exact: false },
+  ];
+
+  private titleMap: Record<string, string> = {
+    '/dashboard': 'Dashboard',
+    '/review': 'Review',
+    '/applications': 'Applications',
+    '/resume': 'Resume',
+    '/processes': 'Processes',
+    '/settings': 'Settings',
+  };
+
+  ngOnInit() {
+    const saved = localStorage.getItem('jh-theme');
+    const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+    const isDark = saved ? saved === 'dark' : !!prefersDark;
+    this.dark.set(isDark);
+    document.documentElement.classList.toggle('dark', isDark);
+    this.syncTitle(this.router.url);
+    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe((e: any) => {
+      this.syncTitle(e.urlAfterRedirects || e.url);
+    });
+    if (this.auth.isLoggedIn()) this.loadUser();
+  }
+
+  @HostListener('window:resize')
+  onResize() {
+    if (window.innerWidth >= 1024) this.sidebarOpen.set(false);
+  }
+
+  isActive(path: string): boolean {
+    const url = this.router.url.split('?')[0];
+    if (path === '/dashboard') return url === '/dashboard' || url === '/';
+    return url.startsWith(path);
+  }
+
+  syncTitle(url: string) {
+    const base = '/' + (url.split('?')[0].split('/').slice(1, 2).join('/') || '');
+    this.currentTitle.set(this.titleMap[base] || 'Job Hunter');
+    if (url.startsWith('/jobs/')) this.currentTitle.set('Job detail');
+    if (url.startsWith('/prep/')) this.currentTitle.set('Interview prep');
+    if (url.startsWith('/extraction/')) this.currentTitle.set('Resume extraction');
+  }
+
+  initials(): string {
+    const n = this.userName() || this.userEmail() || 'JH';
+    const parts = n.trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return n.slice(0, 2).toUpperCase();
+  }
+
+  loadUser() {
+    this.http.get<any>(`${APP.apiBase}/users/me`).subscribe({
+      next: v => { this.userName.set(v?.name || null); this.userEmail.set(v?.email || null); },
+      error: () => {},
+    });
+  }
+
+  toggleTheme() {
+    const next = !this.dark();
+    this.dark.set(next);
+    document.documentElement.classList.toggle('dark', next);
+    localStorage.setItem('jh-theme', next ? 'dark' : 'light');
+  }
 
   logout() {
     this.http.post(`${APP.apiBase}/auth/logout`, {}).subscribe({ next: () => {}, error: () => {} });

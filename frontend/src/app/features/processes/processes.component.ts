@@ -1,11 +1,6 @@
-import { Component, signal, OnInit, inject } from '@angular/core';
+import { Component, signal, OnInit, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { MatCardModule } from '@angular/material/card';
-import { MatButtonModule } from '@angular/material/button';
-import { MatChipsModule } from '@angular/material/chips';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { RouterLink } from '@angular/router';
 import { APP } from '../../core/constants';
 import { ToastService } from '../../core/toast.service';
 
@@ -15,117 +10,116 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
 @Component({
   selector: 'app-processes',
   standalone: true,
-  imports: [CommonModule, MatCardModule, MatButtonModule, MatChipsModule, MatProgressSpinnerModule, RouterLink],
+  imports: [CommonModule],
   template: `
-  <div class="p-4 grid gap-4">
-    <div class="flex items-center justify-between">
-      <h1 class="text-2xl font-bold">Processes & Pipeline Health</h1>
-      <div class="flex gap-2">
-        <button mat-raised-button color="primary" (click)="triggerScrape('linkedin')" [disabled]="loading()">Trigger LinkedIn</button>
-        <button mat-raised-button color="accent" (click)="triggerScrape('naukri')" [disabled]="loading()">Trigger Naukri</button>
-        <button mat-button (click)="refresh()">Refresh</button>
+  <div class="jh-page space-y-4">
+    <div class="flex flex-wrap gap-3 justify-between items-start">
+      <div>
+        <h1 class="text-2xl font-extrabold tracking-tight" style="color:var(--jh-ink)">Processes & Pipeline Health</h1>
+        <p class="text-sm" style="color:var(--jh-muted)">Scrapers, schedule, and system — auto-refreshes every {{ refreshMs/1000 }}s.</p>
+      </div>
+      <div class="flex gap-2 flex-wrap">
+        <button (click)="triggerScrape('linkedin')" [disabled]="loading()">Trigger LinkedIn</button>
+        <button class="jh-btn-ghost" (click)="triggerScrape('naukri')" [disabled]="loading()">Trigger Naukri</button>
+        <button class="jh-btn-ghost" (click)="refresh()">Refresh</button>
       </div>
     </div>
 
-    @if (loading()) { <mat-spinner diameter="32"></mat-spinner> }
-    @if (msg()) { <p class="text-sm">{{ msg() }}</p> }
+    @if (msg()) { <div class="jh-card text-sm" style="border-left:4px solid var(--jh-blue)">{{ msg() }}</div> }
 
-    <mat-card style="border-left:4px solid var(--jh-amber)">
-      <mat-card-header><mat-card-title>Good to know</mat-card-title></mat-card-header>
-      <mat-card-content class="text-sm">
-        <ul style="margin:0;padding-left:1.1rem;display:grid;gap:0.35rem">
-          <li>Runs take <strong>10–25 min in the background</strong> — trigger and carry on; the digest email arrives when done.</li>
-          <li>A <strong>FROZEN</strong> source thaws and retries on its own. Dismissed jobs stay hidden everywhere.</li>
-        </ul>
-      </mat-card-content>
-    </mat-card>
+    <div class="jh-card" style="border-left:4px solid var(--jh-amber)">
+      <h3 class="font-bold">Good to know</h3>
+      <ul class="list-disc pl-5 text-sm mt-2 space-y-1" style="color:var(--jh-gray)">
+        <li>Runs take <strong>10–25 min in background</strong> — trigger and carry on; digest arrives when done.</li>
+        <li><strong>FROZEN</strong> sources thaw and retry on their own. Dismissed jobs stay hidden everywhere.</li>
+      </ul>
+    </div>
 
-    <mat-card>
-      <mat-card-header><mat-card-title>Usage & confidence</mat-card-title></mat-card-header>
-      <mat-card-content>
-        @if (usage(); as u) {
-          <div class="grid md:grid-cols-4 gap-3 text-center">
-            <div><div class="text-2xl font-bold">{{ u.total_jobs_scored }}</div><div class="text-sm text-gray-500">Jobs tracked</div></div>
-            <div><div class="text-2xl font-bold">{{ matchRate() }}%</div><div class="text-sm text-gray-500">Clear your bar</div></div>
-            <div><div class="text-2xl font-bold">{{ appliedTotal() }}</div><div class="text-sm text-gray-500">Applied → offered</div></div>
-            <div><div class="text-2xl font-bold">{{ frozenCount() }}</div><div class="text-sm text-gray-500">Sources frozen</div></div>
-          </div>
-          <div class="mt-2"><div class="jh-progress" style="height:0.6rem"><div class="jh-progress-bar" [style.width.%]="matchRate()"></div></div>
-          <p class="text-xs text-gray-500 mt-1">Match rate = share of tracked jobs clearing your threshold. Low? Add skills or lower the bar in Settings.</p></div>
-        } @else { <p class="text-sm text-gray-500">Loading usage…</p> }
-      </mat-card-content>
-    </mat-card>
+    <div class="jh-card">
+      <h3 class="font-bold">Usage & confidence</h3>
+      @if (usage(); as u) {
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-center mt-3">
+          <div><div class="text-2xl font-extrabold" style="color:var(--jh-ink)">{{ u.total_jobs_scored }}</div><div class="text-xs" style="color:var(--jh-muted)">Jobs tracked</div></div>
+          <div><div class="text-2xl font-extrabold" style="color:var(--jh-blue)">{{ matchRate() }}%</div><div class="text-xs" style="color:var(--jh-muted)">Clear your bar</div></div>
+          <div><div class="text-2xl font-extrabold" style="color:var(--jh-ink)">{{ appliedTotal() }}</div><div class="text-xs" style="color:var(--jh-muted)">Applied → offered</div></div>
+          <div><div class="text-2xl font-extrabold" [style.color]="frozenCount() ? 'var(--jh-red)' : 'var(--jh-green)'">{{ frozenCount() }}</div><div class="text-xs" style="color:var(--jh-muted)">Sources frozen</div></div>
+        </div>
+        <div class="jh-progress !h-2 mt-3"><div class="jh-progress-bar" [style.width.%]="matchRate()"></div></div>
+        <p class="text-xs mt-1" style="color:var(--jh-muted)">Match rate = share clearing your threshold. Low? Add skills or lower bar in Settings.</p>
+      } @else { <p class="text-sm mt-2" style="color:var(--jh-muted)">Loading usage…</p> }
+    </div>
 
     <div class="grid md:grid-cols-2 gap-4">
       @for (s of statuses(); track s.source) {
-        <mat-card>
-          <mat-card-header>
-            <mat-card-title class="capitalize">{{ s.source }}</mat-card-title>
-            <mat-card-subtitle>
-              <mat-chip [color]="s.is_frozen ? 'warn' : 'primary'" selected>{{ s.is_frozen ? 'FROZEN' : 'ACTIVE' }}</mat-chip>
-              @if (s.is_frozen && s.frozen_until) { <span> until {{ s.frozen_until | date:'short' }}</span> }
-            </mat-card-subtitle>
-          </mat-card-header>
-          <mat-card-content>
-            <p>Success 24h: {{ (s.success_rate_24h * 100) | number:'1.0-0' }}% ({{ s.total_runs_24h }} runs)</p>
-          </mat-card-content>
-        </mat-card>
+        <div class="jh-card">
+          <div class="flex justify-between items-start">
+            <h3 class="font-bold capitalize" style="color:var(--jh-ink)">{{ s.source }}</h3>
+            <span class="text-xs px-2.5 py-1 rounded-full font-bold" [style.background]="s.is_frozen ? 'var(--jh-red-soft)' : 'var(--jh-green-soft)'" [style.color]="s.is_frozen ? 'var(--jh-red)' : 'var(--jh-green)'">{{ s.is_frozen ? 'FROZEN' : 'ACTIVE' }}</span>
+          </div>
+          @if (s.is_frozen && s.frozen_until) { <p class="text-xs mt-1" style="color:var(--jh-muted)">Thaws {{ s.frozen_until | date:'medium' }}</p> }
+          <p class="text-sm mt-2" style="color:var(--jh-gray)">Success 24h: <strong>{{ (s.success_rate_24h*100) | number:'1.0-0' }}%</strong> ({{ s.total_runs_24h }} runs)</p>
+        </div>
       }
     </div>
 
-    <mat-card>
-      <mat-card-header><mat-card-title>Recent Runs (no log diving needed)</mat-card-title></mat-card-header>
-      <mat-card-content>
-        @if (!runs().length) { <p class="text-sm text-gray-500">No runs yet — trigger a scrape above.</p> }
-        <table class="w-full text-sm">
-          <thead><tr class="text-left border-b"><th>Source</th><th>Status</th><th>Found</th><th>New</th><th>Started</th><th>Error</th></tr></thead>
-          <tbody>
-            @for (r of runs(); track r.id) {
-              <tr class="border-b">
-                <td class="capitalize">{{ r.source }}</td>
-                <td><mat-chip [color]="r.status==='success'?'primary':r.status==='frozen'?'warn':'accent'" selected>{{ r.status }}</mat-chip></td>
-                <td>{{ r.jobs_found }}</td>
-                <td>{{ r.jobs_new }}</td>
-                <td>{{ r.started_at | date:'short' }}</td>
-                <td class="max-w-xs truncate" [title]="r.error || ''">{{ r.error || '—' }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </mat-card-content>
-    </mat-card>
+    <div class="jh-card overflow-hidden">
+      <h3 class="font-bold">Recent runs</h3>
+      @if (!runs().length) { <p class="text-sm mt-2" style="color:var(--jh-muted)">No runs yet — trigger a scrape above.</p> }
+      @else {
+        <div class="overflow-auto mt-3 -mx-3">
+          <table class="jh-table min-w-[640px]">
+            <thead><tr><th>Source</th><th>Status</th><th>Found</th><th>New</th><th>Started</th><th>Error</th></tr></thead>
+            <tbody>
+              @for (r of runs(); track r.id) {
+                <tr>
+                  <td class="capitalize">{{ r.source }}</td>
+                  <td><span class="text-xs px-2 py-1 rounded-full font-bold capitalize" [style.background]="r.status==='success' ? 'var(--jh-green-soft)' : r.status==='frozen' ? 'var(--jh-red-soft)' : 'var(--jh-amber-soft)'" [style.color]="r.status==='success' ? 'var(--jh-green)' : r.status==='frozen' ? 'var(--jh-red)' : 'var(--jh-amber)'">{{ r.status }}</span></td>
+                  <td>{{ r.jobs_found }}</td><td>{{ r.jobs_new }}</td>
+                  <td class="text-xs whitespace-nowrap">{{ r.started_at | date:'short' }}</td>
+                  <td class="max-w-[14rem] truncate text-xs" [title]="r.error || ''">{{ r.error || '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
 
-    <mat-card>
-      <mat-card-header><mat-card-title>Schedule</mat-card-title></mat-card-header>
-      <mat-card-content>
-        @if (sched(); as s) {
-          @if (s.mode === 'deadline') {
-            @for (p of s.plans; track p.deadline_hhmm) {
-              <p class="text-sm">Ready by <strong>{{ p.deadline_hhmm }}</strong> daily ({{ tz() }}):
-                starts <strong>{{ p.start | date:'short' }}</strong>
-                (≈{{ p.total_estimate_secs }}s work + {{ p.buffer_secs }}s buffer).
-                @if (p.late_start) { <span class="text-amber-600">Starts ASAP.</span> }
-              </p>
-            }
-          } @else {
-            <p class="text-sm">Cron mode — runs at hours: <strong>{{ s.cron_hours }}</strong>. Set SCRAPE_DEADLINE (HH:MM, comma-separated) to switch to ready-by scheduling.</p>
+    <div class="jh-card">
+      <h3 class="font-bold">Schedule</h3>
+      @if (sched(); as s) {
+        @if (s.mode === 'deadline') {
+          @for (p of s.plans; track p.deadline_hhmm) {
+            <p class="text-sm mt-2" style="color:var(--jh-gray)">Ready by <strong>{{ p.deadline_hhmm }}</strong> daily ({{ tz() }}): starts <strong>{{ p.start | date:'short' }}</strong> (≈{{ p.total_estimate_secs }}s + {{ p.buffer_secs }}s buffer). @if(p.late_start){<span style="color:var(--jh-amber)">Starts ASAP.</span>}</p>
           }
-        } @else { <p class="text-sm text-gray-500">Loading schedule…</p> }
-      </mat-card-content>
-    </mat-card>
+        } @else {
+          <p class="text-sm mt-2" style="color:var(--jh-gray)">Cron mode — runs at hours: <strong>{{ s.cron_hours }}</strong>. Set SCRAPE_DEADLINE (HH:MM) to switch to ready-by scheduling.</p>
+        }
+      } @else { <p class="text-sm mt-2" style="color:var(--jh-muted)">Loading schedule…</p> }
+    </div>
 
-    <mat-card>
-      <mat-card-header><mat-card-title>System</mat-card-title></mat-card-header>
-      <mat-card-content>
-        @if (health(); as h) {
-          <p class="text-sm">API <strong>{{ h.status }}</strong> · Database <strong>{{ h.database }}</strong> · Models <strong>{{ h.ollama }}</strong></p>
-        } @else { <p class="text-sm text-gray-500">Loading system…</p> }
-      </mat-card-content>
-    </mat-card>
+    <div class="jh-card">
+      <h3 class="font-bold">System</h3>
+      @if (health(); as h) { <p class="text-sm mt-2" style="color:var(--jh-gray)">API <strong>{{ h.status }}</strong> · DB <strong>{{ h.database }}</strong> · Models <strong>{{ h.ollama }}</strong></p> }
+      @else { <p class="text-sm mt-2" style="color:var(--jh-muted)">Loading system…</p> }
+    </div>
   </div>
+
+  @if (confirmScrape()) {
+    <div class="jh-modal-backdrop" (click)="confirmScrape.set(null)">
+      <div class="jh-modal max-w-md" (click)="$event.stopPropagation()">
+        <h3 class="font-bold">Bypass cooldown?</h3>
+        <p class="text-sm mt-2" style="color:var(--jh-gray)">{{ confirmScrape() }}<br><br>No jobs were fetched last time, so this cooldown can be bypassed. Trigger anyway?</p>
+        <div class="flex gap-2 mt-4 justify-end">
+          <button class="jh-btn-ghost" (click)="confirmScrape.set(null)">Cancel</button>
+          <button (click)="doConfirmScrape()">Trigger anyway</button>
+        </div>
+      </div>
+    </div>
+  }
   `,
 })
-export class ProcessesComponent implements OnInit {
+export class ProcessesComponent implements OnInit, OnDestroy {
   private http = inject(HttpClient);
   private toast = inject(ToastService);
   statuses = signal<ScraperStatus[]>([]);
@@ -134,59 +128,47 @@ export class ProcessesComponent implements OnInit {
   sched = signal<any>(null);
   usage = signal<any>(null);
   loading = signal(false);
-
-  ngOnInit() { this.refresh(); }
-
-  matchRate(): number {
-    const u = this.usage();
-    if (!u || !u.total_jobs_scored) return 0;
-    return Math.round((u.above_threshold / u.total_jobs_scored) * 100);
-  }
-  appliedTotal(): number {
-    const apps = this.usage()?.applications || {};
-    return (apps['applied'] || 0) + (apps['interview'] || 0) + (apps['offered'] || 0);
-  }
-  frozenCount(): number {
-    return this.statuses().filter(s => s.is_frozen).length;
-  }
-
-  tz() { return Intl.DateTimeFormat().resolvedOptions().timeZone; }
-
   msg = signal('');
+  confirmScrape = signal<string | null>(null);
+  private pendingScrape: string | null = null;
+  refreshMs = APP.processesRefreshMs;
+  private timer: any = null;
+
+  ngOnInit() {
+    this.refresh();
+    this.timer = setInterval(() => this.refresh(), this.refreshMs);
+  }
+  ngOnDestroy() { if (this.timer) clearInterval(this.timer); }
+
+  matchRate(): number { const u=this.usage(); if(!u||!u.total_jobs_scored) return 0; return Math.round((u.above_threshold/u.total_jobs_scored)*100); }
+  appliedTotal(): number { const a=this.usage()?.applications||{}; return (a['applied']||0)+(a['interview']||0)+(a['offered']||0); }
+  frozenCount(): number { return this.statuses().filter(s=>s.is_frozen).length; }
+  tz() { return Intl.DateTimeFormat().resolvedOptions().timeZone; }
 
   refresh() {
     this.loading.set(true);
-    this.http.get<ScraperStatus[]>(`${APP.apiBase}/jobs/scraper/status`).subscribe({ next: s => this.statuses.set(s), error: () => {} });
-    this.http.get<RunLog[]>(`${APP.apiBase}/jobs/scraper/runs?limit=20`).subscribe({ next: r => this.runs.set(r), error: () => {} });
-    this.http.get<any>(`${APP.apiBase}/jobs/scheduler/status`).subscribe({ next: s => this.sched.set(s), error: () => {} });
-    this.http.get<any>(`${APP.apiBase}/users/me/dashboard-stats`).subscribe({ next: u => this.usage.set(u), error: () => {} });
-    this.http.get<any>(`${APP.apiBase}/health`).subscribe({ next: h => { this.health.set(h); this.loading.set(false); }, error: () => this.loading.set(false) });
+    this.http.get<ScraperStatus[]>(`${APP.apiBase}/jobs/scraper/status`).subscribe({ next: s=>this.statuses.set(s) });
+    this.http.get<RunLog[]>(`${APP.apiBase}/jobs/scraper/runs?limit=20`).subscribe({ next: r=>this.runs.set(r) });
+    this.http.get<any>(`${APP.apiBase}/jobs/scheduler/status`).subscribe({ next: s=>this.sched.set(s) });
+    this.http.get<any>(`${APP.apiBase}/users/me/dashboard-stats`).subscribe({ next: u=>this.usage.set(u) });
+    this.http.get<any>(`${APP.apiBase}/health`).subscribe({ next: h=>{ this.health.set(h); this.loading.set(false); }, error: ()=>this.loading.set(false) });
   }
 
-  triggerScrape(source: string, force = false) {
+  triggerScrape(source: string, force=false) {
     this.msg.set(`Starting ${source} scrape…`);
-    const url = `${APP.apiBase}/jobs/scrape/trigger?source=${source}` + (force ? '&force=true' : '');
+    const url=`${APP.apiBase}/jobs/scrape/trigger?source=${source}`+(force?'&force=true':'');
     this.http.post<any>(url, {}).subscribe({
-      next: r => {
-        this.msg.set(r.detail || `${source} scrape started.`);
-        this.toast.success(`${source} scrape started ✓`);
-        this.refresh();
-        setTimeout(() => this.refresh(), 15000);
-        setTimeout(() => this.refresh(), 60000);
-      },
-      error: err => {
-        const status = err.status;
-        const detail = err.error?.detail || err.message;
-        if (status === 429) {
-          this.msg.set(detail);
-          if (confirm(`${detail}\n\nNo jobs were fetched last time, so this cooldown can be bypassed. Trigger anyway?`)) {
-            this.triggerScrape(source, true);
-          }
-        } else {
-          this.msg.set(`Trigger failed: ${detail}`);
-          this.toast.error('Scrape trigger failed.');
-        }
+      next: r=>{ this.msg.set(r.detail||`${source} scrape started.`); this.toast.success(`${source} scrape started ✓`); this.refresh(); setTimeout(()=>this.refresh(),15000); setTimeout(()=>this.refresh(),60000); },
+      error: err=>{
+        const detail=err.error?.detail||err.message;
+        if (err.status===429) { this.pendingScrape=source; this.confirmScrape.set(detail); }
+        else { this.msg.set(`Trigger failed: ${detail}`); this.toast.error('Scrape trigger failed.'); }
       },
     });
+  }
+
+  doConfirmScrape() {
+    const s=this.pendingScrape; this.confirmScrape.set(null);
+    if (s) this.triggerScrape(s, true);
   }
 }

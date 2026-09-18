@@ -36,7 +36,7 @@ async def register(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(get_optional_admin_user),
 ):
-    from datetime import datetime
+    from app.utils.time import utcnow_naive as _utcnow
     from sqlalchemy import select, func
     from app.utils.security import hash_password
     from app.database.models import InviteCode
@@ -64,7 +64,7 @@ async def register(
             ).scalar_one_or_none()
             if not invite:
                 raise HTTPException(status_code=403, detail="Invalid invite code")
-            if invite.expires_at and invite.expires_at < datetime.utcnow():
+            if invite.expires_at and invite.expires_at < _utcnow():
                 raise HTTPException(status_code=403, detail="Invite code expired")
             if invite.uses >= invite.max_uses:
                 raise HTTPException(status_code=403, detail="Invite code already used")
@@ -181,13 +181,14 @@ async def create_invite(
     db: AsyncSession = Depends(get_db),
 ):
     import secrets as _secrets
-    from datetime import datetime, timedelta
+    from datetime import timedelta
     from app.database.models import InviteCode
+    from app.utils.time import utcnow_naive as _utcnow
 
     code = data.code or _secrets.token_urlsafe(8)[:12]
     expires_at = None
     if data.expires_in_days:
-        expires_at = datetime.utcnow() + timedelta(days=data.expires_in_days)
+        expires_at = _utcnow() + timedelta(days=data.expires_in_days)
     invite = InviteCode(
         code=code,
         created_by=admin.id,

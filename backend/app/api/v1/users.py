@@ -296,7 +296,8 @@ async def scraper_status(
     admin: User = Depends(get_current_admin_user),
 ):
     from app.database.models import ScraperRun, ScraperStatus
-    from datetime import datetime, timedelta
+    from datetime import timedelta
+    from app.utils.time import utcnow_naive as _utcnow
 
     sources = ["linkedin", "naukri"]
     response = []
@@ -310,7 +311,7 @@ async def scraper_status(
         )
         last_run = last_run_result.scalar_one_or_none()
 
-        since = datetime.utcnow() - timedelta(hours=24)
+        since = _utcnow() - timedelta(hours=24)
         runs_result = await db.execute(
             select(ScraperRun).where(
                 ScraperRun.source == source, ScraperRun.started_at >= since
@@ -328,7 +329,7 @@ async def scraper_status(
         is_frozen = bool(
             last_run
             and last_run.frozen_until
-            and last_run.frozen_until > datetime.utcnow()
+            and last_run.frozen_until > _utcnow()
         )
 
         response.append(

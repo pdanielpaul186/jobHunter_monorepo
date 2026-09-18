@@ -3,7 +3,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import List, Optional
 from uuid import UUID
-from datetime import datetime
+
+from app.utils.time import utcnow_naive as _utcnow
 
 from app.api.deps import get_current_user, assert_not_dismissed
 from app.database.session import get_db
@@ -294,7 +295,7 @@ async def update_application(
             ApplicationStatus.ARCHIVED: 4,
         }
         is_backtrack = order.get(data.status, 99) < order.get(prev_status, 99)
-        now = datetime.utcnow()
+        now = _utcnow()
         if is_backtrack:
             if data.status == ApplicationStatus.APPLIED:
                 app.interview_scheduled_at = None
@@ -430,7 +431,7 @@ async def generate_tailored_resume(
     app.resume_version_id = resume_version.id
     if app.status == ApplicationStatus.DISCOVERED:
         app.status = ApplicationStatus.APPLIED
-        app.applied_at = datetime.utcnow()
+        app.applied_at = _utcnow()
 
     await db.commit()
     await db.refresh(app)

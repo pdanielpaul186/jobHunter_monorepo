@@ -1,4 +1,3 @@
-from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, BackgroundTasks
@@ -51,7 +50,7 @@ async def cron_status(
             }
             for u in due
         ],
-        "now_utc": datetime.utcnow().isoformat(),
+        "now_utc": __import__("app.utils.time", fromlist=["utcnow"]).utcnow().isoformat(),
         "cron_secret_set": bool(settings.CRON_SECRET),
     }
 

@@ -50,7 +50,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
         version=settings.APP_VERSION,
         database=db_status,
         ollama=llm_status,
-        timestamp=__import__("datetime").datetime.utcnow(),
+        timestamp=__import__("app.utils.time", fromlist=["utcnow"]).utcnow(),
     )
 
 

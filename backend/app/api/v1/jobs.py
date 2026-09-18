@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, text
 from typing import List, Optional
 from uuid import UUID
-from datetime import datetime, timedelta
+from datetime import timedelta
 import structlog
 
 from app.api.deps import (
@@ -401,6 +401,7 @@ async def trigger_scrape(
     db: AsyncSession = Depends(get_db),
 ):
     from app.services.scheduler import trigger_manual_scrape
+    from app.utils.time import utcnow_naive as _utcnow
 
     is_cron = bool(
         settings.CRON_SECRET
@@ -413,7 +414,7 @@ async def trigger_scrape(
             raise HTTPException(status_code=403, detail="Admin required")
         cooldown = timedelta(minutes=settings.SCRAPE_TRIGGER_COOLDOWN_MINUTES)
         if not force and current_user.last_scrape_trigger_at:
-            elapsed = datetime.utcnow() - current_user.last_scrape_trigger_at
+            elapsed = _utcnow() - current_user.last_scrape_trigger_at
             if elapsed < cooldown:
                 retry_after = int((cooldown - elapsed).total_seconds())
                 raise HTTPException(
@@ -474,7 +475,9 @@ async def get_scraper_status(
     current_user: User = Depends(get_current_admin_user),
     db: AsyncSession = Depends(get_db),
 ):
-    from datetime import datetime, timedelta
+    from datetime import timedelta
+
+    from app.utils.time import utcnow_naive as _utcnow
 
     sources = ["linkedin", "naukri"]
     response = []
@@ -488,7 +491,7 @@ async def get_scraper_status(
         )
         last_run = last_run_result.scalar_one_or_none()
 
-        since = datetime.utcnow() - timedelta(hours=24)
+        since = _utcnow() - timedelta(hours=24)
         runs_result = await db.execute(
             select(ScraperRun).where(
                 ScraperRun.source == source, ScraperRun.started_at >= since
@@ -506,7 +509,7 @@ async def get_scraper_status(
         is_frozen = bool(
             last_run
             and last_run.frozen_until
-            and last_run.frozen_until > datetime.utcnow()
+            and last_run.frozen_until > _utcnow()
         )
 
         response.append(

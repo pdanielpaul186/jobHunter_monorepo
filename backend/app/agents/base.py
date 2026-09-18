@@ -5,6 +5,8 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 import structlog
 
+from app.utils.time import utcnow
+
 from app.utils.retry import with_overload_retry
 from app import constants as C
 
@@ -45,7 +47,7 @@ class CircuitBreaker:
             return True
         if (
             self.last_failure
-            and (datetime.utcnow() - self.last_failure).total_seconds()
+            and (utcnow() - self.last_failure).total_seconds()
             > self.recovery_timeout
         ):
             self.state = "half-open"
@@ -58,7 +60,7 @@ class CircuitBreaker:
 
     def record_failure(self):
         self.failures += 1
-        self.last_failure = datetime.utcnow()
+        self.last_failure = utcnow()
         if self.failures >= self.failure_threshold:
             self.state = "open"
             logger.warning(

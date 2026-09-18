@@ -1,7 +1,7 @@
 import asyncio
 import re
 from typing import List, Dict, Any, Optional
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from app.agents.fetcher.base_fetcher import BaseFetcher
 from app.services.camoufox_pool import camoufox_pool
@@ -9,6 +9,7 @@ from app.services.scraper_pool import BlockedError
 from app.config import get_settings
 from app import constants as C
 from app.utils.skills import normalize_skills
+from app.utils.time import utcnow_naive as _utcnow
 import structlog
 
 settings = get_settings()
@@ -215,7 +216,7 @@ class NaukriFetcher(BaseFetcher):
         t = (text or "").lower().strip()
         if not t:
             return None
-        now = datetime.utcnow()
+        now = _utcnow()
         if any(k in t for k in ("just now", "few", "minute", "hour", "today")):
             return now
         m = re.search(r"(\d+)\s*day", t)

@@ -74,9 +74,11 @@ async def get_optional_admin_user(
 
 
 def create_access_token(user_id: UUID, email: str) -> str:
-    from datetime import datetime, timedelta
+    from datetime import timedelta
 
-    expire = datetime.utcnow() + timedelta(
+    from app.utils.time import utcnow
+
+    expire = utcnow() + timedelta(
         minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES
     )
     return jwt.encode(
@@ -87,9 +89,11 @@ def create_access_token(user_id: UUID, email: str) -> str:
 
 
 def create_refresh_token(user_id: UUID, email: str) -> str:
-    from datetime import datetime, timedelta
+    from datetime import timedelta
 
-    expire = datetime.utcnow() + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
+    from app.utils.time import utcnow
+
+    expire = utcnow() + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
     return jwt.encode(
         {"sub": str(user_id), "email": email, "exp": expire, "type": "refresh"},
         settings.JWT_SECRET,

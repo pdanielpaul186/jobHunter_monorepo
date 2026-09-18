@@ -3,9 +3,14 @@ from typing import Optional, List, Dict, Any
 from uuid import UUID
 from enum import Enum
 
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 
 from app import constants as C
+from app.utils.time import ensure_aware_utc
+
+
+def _as_aware_utc(v):
+    return ensure_aware_utc(v)
 
 
 class ApplicationStatus(str, Enum):
@@ -341,6 +346,14 @@ class ScraperRunResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    @field_validator("started_at", "completed_at", "frozen_until", mode="before")
+    @classmethod
+    def _assume_utc(cls, v):
+        # Rows written before the tz fix (or read back from TIMESTAMP
+        # WITHOUT TIME ZONE) come back naive — they are UTC wall-time.
+        # Attaching +00:00 lets the frontend render system-local time.
+        return _as_aware_utc(v)
+
 
 class ScraperStatusResponse(BaseModel):
     source: str
@@ -350,6 +363,11 @@ class ScraperStatusResponse(BaseModel):
     success_rate_24h: float = 0.0
     total_runs_24h: int = 0
 
+    @field_validator("frozen_until", mode="before")
+    @classmethod
+    def _assume_utc(cls, v):
+        return _as_aware_utc(v)
+
 
 # Health
 class HealthResponse(BaseModel):
@@ -358,3 +376,8 @@ class HealthResponse(BaseModel):
     database: str
     ollama: str
     timestamp: datetime
+
+    @field_validator("timestamp", mode="before")
+    @classmethod
+    def _assume_utc(cls, v):
+        return _as_aware_utc(v)

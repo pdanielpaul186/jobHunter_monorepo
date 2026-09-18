@@ -56,7 +56,7 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
             <h3 class="font-bold capitalize" style="color:var(--jh-ink)">{{ s.source }}</h3>
             <span class="text-xs px-2.5 py-1 rounded-full font-bold" [style.background]="s.is_frozen ? 'var(--jh-red-soft)' : 'var(--jh-green-soft)'" [style.color]="s.is_frozen ? 'var(--jh-red)' : 'var(--jh-green)'">{{ s.is_frozen ? 'FROZEN' : 'ACTIVE' }}</span>
           </div>
-          @if (s.is_frozen && s.frozen_until) { <p class="text-xs mt-1" style="color:var(--jh-muted)">Thaws {{ s.frozen_until | date:'medium' }}</p> }
+          @if (s.is_frozen && s.frozen_until) { <p class="text-xs mt-1" style="color:var(--jh-muted)">Thaws {{ utc(s.frozen_until) | date:'medium' }}</p> }
           <p class="text-sm mt-2" style="color:var(--jh-gray)">Success 24h: <strong>{{ (s.success_rate_24h*100) | number:'1.0-0' }}%</strong> ({{ s.total_runs_24h }} runs)</p>
         </div>
       }
@@ -75,7 +75,7 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
                   <td class="capitalize">{{ r.source }}</td>
                   <td><span class="text-xs px-2 py-1 rounded-full font-bold capitalize" [style.background]="r.status==='success' ? 'var(--jh-green-soft)' : r.status==='frozen' ? 'var(--jh-red-soft)' : 'var(--jh-amber-soft)'" [style.color]="r.status==='success' ? 'var(--jh-green)' : r.status==='frozen' ? 'var(--jh-red)' : 'var(--jh-amber)'">{{ r.status }}</span></td>
                   <td>{{ r.jobs_found }}</td><td>{{ r.jobs_new }}</td>
-                  <td class="text-xs whitespace-nowrap">{{ r.started_at | date:'short' }}</td>
+                  <td class="text-xs whitespace-nowrap">{{ utc(r.started_at) | date:'short' }}</td>
                   <td class="max-w-[14rem] truncate text-xs" [title]="r.error || ''">{{ r.error || '—' }}</td>
                 </tr>
               }
@@ -90,7 +90,7 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
       @if (sched(); as s) {
         @if (s.mode === 'deadline') {
           @for (p of s.plans; track p.deadline_hhmm) {
-            <p class="text-sm mt-2" style="color:var(--jh-gray)">Ready by <strong>{{ p.deadline_hhmm }}</strong> daily ({{ tz() }}): starts <strong>{{ p.start | date:'short' }}</strong> (≈{{ p.total_estimate_secs }}s + {{ p.buffer_secs }}s buffer). @if(p.late_start){<span style="color:var(--jh-amber)">Starts ASAP.</span>}</p>
+            <p class="text-sm mt-2" style="color:var(--jh-gray)">Ready by <strong>{{ p.deadline_hhmm }}</strong> daily ({{ tz() }}): starts <strong>{{ utc(p.start) | date:'short' }}</strong> (≈{{ p.total_estimate_secs }}s + {{ p.buffer_secs }}s buffer). @if(p.late_start){<span style="color:var(--jh-amber)">Starts ASAP.</span>}</p>
           }
         } @else {
           <p class="text-sm mt-2" style="color:var(--jh-gray)">Cron mode — runs at hours: <strong>{{ s.cron_hours }}</strong>. Set SCRAPE_DEADLINE (HH:MM) to switch to ready-by scheduling.</p>
@@ -144,6 +144,15 @@ export class ProcessesComponent implements OnInit, OnDestroy {
   appliedTotal(): number { const a=this.usage()?.applications||{}; return (a['applied']||0)+(a['interview']||0)+(a['offered']||0); }
   frozenCount(): number { return this.statuses().filter(s=>s.is_frozen).length; }
   tz() { return Intl.DateTimeFormat().resolvedOptions().timeZone; }
+  // Backend timestamps are UTC. Strings that already carry an offset pass
+  // through; offset-less strings (older rows) are UTC wall-time, so 'Z' is
+  // appended — the date pipe then renders the viewer's system-local time.
+  utc(v: string | null | undefined): Date | null {
+    if (!v) return null;
+    const s = String(v).trim().replace(' ', 'T');
+    if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s)) return new Date(s);
+    return new Date(s + 'Z');
+  }
 
   refresh() {
     this.loading.set(true);

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timedelta
 
+from app.utils.time import utcnow
+
 from playwright.async_api import async_playwright, Browser, BrowserContext, Page
 from playwright_stealth import stealth_async
 
@@ -46,7 +48,7 @@ class CircuitBreaker:
 
     def record_failure(self):
         self.failures += 1
-        self.last_failure = datetime.utcnow()
+        self.last_failure = utcnow()
         if self.failures >= self.failure_threshold:
             self.state = "open"
             logger.warning("circuit_breaker_open", source=self.source)
@@ -57,7 +59,7 @@ class CircuitBreaker:
         if self.state == "open":
             if (
                 self.last_failure
-                and (datetime.utcnow() - self.last_failure).total_seconds()
+                and (utcnow() - self.last_failure).total_seconds()
                 > self.recovery_timeout
             ):
                 self.state = "half-open"
@@ -159,11 +161,11 @@ class ScraperPool:
             )
             await stealth_async(context)
             self.contexts[source] = ScraperContext(
-                context=context, last_used=datetime.utcnow()
+                context=context, last_used=utcnow()
             )
 
         ctx = self.contexts[source]
-        ctx.last_used = datetime.utcnow()
+        ctx.last_used = utcnow()
         ctx.request_count += 1
 
         try:
@@ -185,7 +187,7 @@ class ScraperPool:
             )
             await stealth_async(context)
             self.contexts[source] = ScraperContext(
-                context=context, last_used=datetime.utcnow()
+                context=context, last_used=utcnow()
             )
             page = await asyncio.wait_for(
                 self.contexts[source].context.new_page(), timeout=30

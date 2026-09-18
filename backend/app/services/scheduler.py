@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.services.scraper_pool import scraper_pool, BlockedError
 from app.database.session import get_db_context
 from app.database.models import ScraperRun, ScraperStatus, Job
+from app.utils.time import utcnow_naive as _utcnow
 
 settings = get_settings()
 logger = structlog.get_logger()
@@ -30,7 +31,7 @@ async def start_scheduler():
             for run in result.scalars().all():
                 run.status = ScraperStatus.FAILED
                 run.error = "Interrupted by backend restart"
-                run.completed_at = datetime.utcnow()
+                run.completed_at = _utcnow()
             await db.commit()
     except Exception as e:
         logger.warning("reconcile_runs_failed", error=str(e)[:150])
@@ -310,7 +311,7 @@ async def run_scrape_for_users(
         result = await db.execute(select(User).where(User.id.in_(uuids)))
         users = result.scalars().all()
         for u in users:
-            u.last_scrape_trigger_at = datetime.utcnow()
+            u.last_scrape_trigger_at = _utcnow()
         await db.commit()
         logger.info(
             "per_user_scrape_start", users=[u.email for u in users], count=len(users)
@@ -373,7 +374,7 @@ async def trigger_manual_scrape(
                 )
                 user = result.scalar_one_or_none()
                 if user:
-                    user.last_scrape_trigger_at = datetime.utcnow()
+                    user.last_scrape_trigger_at = _utcnow()
                     await db.commit()
         except Exception as e:
             logger.warning("cooldown_set_failed", error=str(e)[:150])
@@ -502,7 +503,7 @@ async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
     from app.agents.fetcher.linkedin_guest import fetch_linkedin_jobs
     from app.agents.fetcher.naukri import fetch_naukri_jobs
 
-    run_started_at = datetime.utcnow()
+    run_started_at = _utcnow()
     total_new = 0
     sources = ["linkedin", "naukri"]
     if source_filter:
@@ -524,7 +525,7 @@ async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
             run = ScraperRun(
                 source=source,
                 status=ScraperStatus.RUNNING,
-                started_at=datetime.utcnow(),
+                started_at=_utcnow(),
             )
             db.add(run)
             await db.flush()
@@ -600,7 +601,7 @@ async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
                     by_key.setdefault(row["dedup_key"], []).append(
                         (None, row.get("description") or "")
                     )
-                    row.setdefault("fetched_at", datetime.utcnow())
+                    row.setdefault("fetched_at", _utcnow())
                     rows.append(row)
                 # Revisit enrichment: same source+id seen before with a thin
                 # snippet, now carrying the full JD → upgrade stored text+tags
@@ -674,7 +675,7 @@ async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
                     run.status = ScraperStatus.SUCCESS
                     run.jobs_found = jobs_found
                     run.jobs_new = jobs_new
-                    run.completed_at = datetime.utcnow()
+                    run.completed_at = _utcnow()
                     await db.commit()
         except BlockedError as e:
             scraper_pool.record_failure(source)
@@ -686,10 +687,10 @@ async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
                 if run:
                     run.status = ScraperStatus.FROZEN
                     run.error = str(e)
-                    run.frozen_until = datetime.utcnow() + timedelta(
+                    run.frozen_until = _utcnow() + timedelta(
                         hours=settings.SCRAPE_FREEZE_HOURS
                     )
-                    run.completed_at = datetime.utcnow()
+                    run.completed_at = _utcnow()
                     await db.commit()
         except Exception as e:
             scraper_pool.record_failure(source)
@@ -706,12 +707,12 @@ async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
                     )
                     run.error = msg
                     if is_blocked:
-                        run.frozen_until = datetime.utcnow() + timedelta(
+                        run.frozen_until = _utcnow() + timedelta(
                             hours=settings.SCRAPE_FREEZE_HOURS
                         )
                     run.jobs_found = jobs_found
                     run.jobs_new = jobs_new
-                    run.completed_at = datetime.utcnow()
+                    run.completed_at = _utcnow()
                     await db.commit()
 
         total_new += jobs_new

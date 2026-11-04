@@ -19,8 +19,13 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
         <p class="text-sm" style="color:var(--jh-muted)">Scrapers, schedule, and system — auto-refreshes every {{ refreshMs/1000 }}s.</p>
       </div>
       <div class="flex gap-2 flex-wrap">
-        <button (click)="triggerScrape('linkedin')" [disabled]="loading()">Trigger LinkedIn</button>
-        <button class="jh-btn-ghost" (click)="triggerScrape('naukri')" [disabled]="loading()">Trigger Naukri</button>
+        @if (isAdmin()) {
+          <button (click)="triggerScrape('linkedin')" [disabled]="loading()">Trigger LinkedIn</button>
+          <button class="jh-btn-ghost" (click)="triggerScrape('naukri')" [disabled]="loading()">Trigger Naukri</button>
+        } @else {
+          <span class="text-sm self-center" style="color:var(--jh-muted)">Scrapes are triggered by the admin account.</span>
+        }
+        <button class="jh-btn-ghost" (click)="exportExcel()" title="Download full job scan (both sheets) as Excel">Export (.xlsx)</button>
         <button class="jh-btn-ghost" (click)="refresh()">Refresh</button>
       </div>
     </div>
@@ -126,6 +131,7 @@ export class ProcessesComponent implements OnInit, OnDestroy {
   runs = signal<RunLog[]>([]);
   health = signal<any>(null);
   sched = signal<any>(null);
+  isAdmin = signal(false);
   usage = signal<any>(null);
   loading = signal(false);
   msg = signal('');
@@ -135,6 +141,7 @@ export class ProcessesComponent implements OnInit, OnDestroy {
   private timer: any = null;
 
   ngOnInit() {
+    this.http.get<any>(`${APP.apiBase}/users/me`).subscribe({ next: u => this.isAdmin.set(!!u?.is_admin) });
     this.refresh();
     this.timer = setInterval(() => this.refresh(), this.refreshMs);
   }
@@ -179,5 +186,19 @@ export class ProcessesComponent implements OnInit, OnDestroy {
   doConfirmScrape() {
     const s=this.pendingScrape; this.confirmScrape.set(null);
     if (s) this.triggerScrape(s, true);
+  }
+
+  exportExcel() {
+    this.http.get(`${APP.apiBase}/jobs/export?scope=both`, { responseType: 'blob' }).subscribe({
+      next: (blob: Blob) => {
+        const name = `jobhunter_job_scan_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = name; a.click();
+        URL.revokeObjectURL(url);
+        this.toast.success('Export downloaded ✓');
+      },
+      error: () => this.toast.error('Export failed.'),
+    });
   }
 }

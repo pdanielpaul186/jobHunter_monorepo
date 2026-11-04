@@ -20,6 +20,7 @@ import { ToastService } from '../../core/toast.service';
       <div class="flex gap-2">
         <input class="jh-input !w-56" placeholder="Filter by title/company…" [(ngModel)]="filter" (ngModelChange)="applyFilter()" />
         <select class="jh-input !w-auto" [(ngModel)]="sortDir" (ngModelChange)="applyFilter()"><option value="desc">Best first</option><option value="asc">Lowest first</option></select>
+        <button class="jh-btn-ghost !px-3" (click)="exportExcel()" title="Download below-threshold jobs as Excel">Export (.xlsx)</button>
       </div>
     </div>
     <div class="flex items-center gap-2 mb-4 text-xs" style="color:var(--jh-muted)">
@@ -121,6 +122,20 @@ export class ReviewComponent implements OnInit {
 
   totalPages() { return Math.max(1, Math.ceil(this.filtered().length / this.pageSize)); }
   paged() { const p=this.page(), s=this.pageSize; return this.filtered().slice((p-1)*s, p*s); }
+
+  exportExcel() {
+    this.http.get(`${APP.apiBase}/jobs/export?scope=review`, { responseType: 'blob' }).subscribe({
+      next: (blob: Blob) => {
+        const name = `jobhunter_for_review_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = name; a.click();
+        URL.revokeObjectURL(url);
+        this.toast.success('Export downloaded ✓');
+      },
+      error: () => this.toast.error('Export failed.'),
+    });
+  }
 
   dismiss(jobId: string) {
     this.http.post(`${APP.apiBase}/jobs/${jobId}/dismiss`, {}).subscribe({

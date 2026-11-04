@@ -137,6 +137,117 @@ def match_skills(
     }
 
 
+# Utility skills present in nearly every JD/resume — useful tags, useless as
+# primary-stack signals (a Java job and a Node job both list SQL).
+_STACK_NON_PRIMARY = {"sql", "html", "css"}
+# Prose-poisoned short words: "\bgo\b"/\br\b fire on ordinary English in titles,
+# so they only count as stack signals via explicit tags (skills/requirements
+# sections tag them carefully), never via title scanning.
+_TITLE_EXCLUDED_LANGS = {"go", "r"}
+# Interchangeable languages: TypeScript devs work JavaScript routinely (and
+# Node/JS overlap). Treat a hit on any member as a hit on the whole family so
+# a TS-frontend user isn't vetoed off a JS role (or a JS user off Node).
+_LANG_FAMILIES = {
+    "javascript": ("javascript", "node js"),
+    "node js": ("javascript", "node js"),
+    "typescript": ("javascript", "node js", "typescript"),
+}
+
+
+def _expand_langs(langs: set) -> set:
+    expanded = set(langs)
+    for lang in langs:
+        for member in _LANG_FAMILIES.get(lang, ()):
+            expanded.add(member)
+    return expanded
+
+
+def _stack_langs(skills: Iterable[Any] | None) -> set:
+    """Canonical primary-stack languages present in a tag/skill list.
+
+    Token-subset match so "C#/.NET" (canonical "c# net") still counts as
+    "c#", while "javascript" never counts as "java".
+    """
+    from app import constants as C
+
+    langs = {canonical_skill(x) for x in C.LANGUAGES} - _STACK_NON_PRIMARY
+    lang_tokens = {lang: _tokens(lang) for lang in langs}
+    out = set()
+    for s in skills or []:
+        k = canonical_skill(s)
+        if not k:
+            continue
+        if k in langs:
+            out.add(k)
+            continue
+        kt = _tokens(k)
+        for lang, lt in lang_tokens.items():
+            if lt and lt <= kt:
+                out.add(lang)
+    return out
+
+
+def _title_langs(title: str) -> set:
+    """Primary-stack languages a job title pins down.
+
+    Matches whole words with punctuation-flexible separators, so "Node.js",
+    "node js" and "nodejs" all count, while "java" never matches "javascript".
+    Framework phrases (Spring Boot → java, Golang → go, …) map to their language.
+    """
+    import re
+
+    from app import constants as C
+
+    low = (title or "").lower()
+    if not low:
+        return set()
+    patterns: dict = {}
+    for tok in C.LANGUAGES:
+        key = canonical_skill(tok)
+        if key in _TITLE_EXCLUDED_LANGS or key in _STACK_NON_PRIMARY:
+            continue
+        patterns.setdefault(key, key)
+    for phrase, lang in getattr(C, "FRAMEWORK_LANGS", {}).items():
+        patterns.setdefault(phrase, lang)
+    hits = set()
+    for phrase, lang in patterns.items():
+        parts = phrase.split()
+        if not parts:
+            continue
+        pat = (
+            r"(?<!\w)"
+            + r"[\s._/-]*".join(re.escape(p) for p in parts)
+            + r"(?!\w)"
+        )
+        if re.search(pat, low):
+            hits.add(lang)
+    return hits
+
+
+def stack_conflict(
+    job_title: str | None,
+    job_skills: Iterable[Any] | None,
+    user_skills: Iterable[Any] | None,
+) -> bool:
+    """True when the job's primary stack shares no language with the user.
+
+    Guards discovery: a "Java Developer" listing must never reach Discovered
+    for a Node/JS profile just because its JD also mentions JavaScript, or
+    because generic tags (git, docker, …) inflate the IDF score. Titles win
+    over tags when they name a stack ("Java Developer" conflicts even if the
+    description also lists JavaScript); tags decide for generic titles.
+    """
+    user_langs = _expand_langs(_stack_langs(user_skills))
+    if not user_langs:
+        return False  # empty/undetectable profile — never veto blind
+    effective = _expand_langs(_title_langs(job_title)) or _expand_langs(
+        _stack_langs(job_skills)
+    )
+    if not effective:
+        return False
+    return not (effective & user_langs)
+
+
 def location_ok(job_location: str | None, user_locations: Iterable[Any] | None) -> bool:
     """Job passes the user's location filter. Remote counts only if wanted."""
     prefs = [str(x).strip().lower() for x in (user_locations or []) if str(x).strip()]

@@ -136,12 +136,24 @@ async def score_for_user_node(state: PipelineState) -> PipelineState:
             select(Job).where(Job.id == UUID(state["job_id"]))
         )
         job = job_result.scalar_one_or_none()
-        from app.utils.skills import location_ok
+        from app.utils.skills import location_ok, stack_conflict
+        from app.utils.seniority import seniority_ok
 
         threshold = (
             threshold_manager.get_user_threshold(user)
             if user
             else C.DEFAULT_SCORE_THRESHOLD
+        )
+        stack_mismatch = stack_conflict(
+            job.title if job else "",
+            job_skills,
+            user_skills,
+        )
+        seniority_pass, seniority_reason = seniority_ok(
+            job.title if job else "",
+            job.description if job else "",
+            job.requirements if job else "",
+            (user.preferences or {}).get("experience_years") if user else None,
         )
         threshold_met = (
             score_result["score"] >= C.MIN_DISCOVERY_SCORE
@@ -152,7 +164,22 @@ async def score_for_user_node(state: PipelineState) -> PipelineState:
         ) and location_ok(
             job.location if job else "",
             (user.preferences or {}).get("locations") if user else [],
-        )
+        ) and not stack_mismatch and seniority_pass
+        if stack_mismatch:
+            logger.info(
+                "stack_conflict_blocked",
+                job_id=state["job_id"],
+                user_id=user_id,
+                title=(job.title if job else "")[:80],
+            )
+        if not seniority_pass:
+            logger.info(
+                "seniority_blocked",
+                job_id=state["job_id"],
+                user_id=user_id,
+                title=(job.title if job else "")[:80],
+                reason=seniority_reason,
+            )
         db.add(
             JobScore(
                 user_id=UUID(user_id),

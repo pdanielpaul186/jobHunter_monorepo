@@ -68,6 +68,7 @@ VALID_TRANSITIONS = {
 async def list_applications(
     status: Optional[ApplicationStatus] = None,
     search: Optional[str] = Query(default=None),
+    company: Optional[str] = Query(default=None),
     sort: Optional[str] = Query(default="updated"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
@@ -93,6 +94,9 @@ async def list_applications(
         base = base.where(
             (Job.title.ilike(s)) | (Job.company.ilike(s)) | (Job.location.ilike(s))
         )
+    if company:
+        c = f"%{company.strip()}%"
+        base = base.where(Job.company.ilike(c))
 
     # Sorting
     if sort == "score":

@@ -6,7 +6,7 @@ import asyncio
 import structlog
 
 from app.config import get_settings
-from app.database.session import init_db, close_db
+from app.database.session import init_db, ensure_bootstrap_admin, close_db
 from app.api.v1 import jobs, applications, resume, interview, users, health, auth, cron
 from app.services.scheduler import start_scheduler, shutdown_scheduler
 
@@ -34,6 +34,7 @@ async def lifespan(app: FastAPI):
     logger.info("starting_up", version=settings.APP_VERSION)
     try:
         await init_db()
+        await ensure_bootstrap_admin()
     except Exception as e:
         logger.error(
             "db_init_failed_app_will_run_degraded",

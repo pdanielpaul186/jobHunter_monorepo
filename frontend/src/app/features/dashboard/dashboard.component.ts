@@ -16,7 +16,10 @@ import { ToastService } from '../../core/toast.service';
         <h1 class="text-2xl font-extrabold tracking-tight" style="color:var(--jh-ink)">Dashboard</h1>
         <p class="text-sm mt-1" style="color:var(--jh-muted)">Your pipeline at a glance — act on top matches, track what fits.</p>
       </div>
-      <a routerLink="/processes" class="inline-flex items-center gap-1 text-sm font-medium px-3 py-2 rounded-xl border hover:opacity-90" style="color:var(--jh-blue); border-color:var(--jh-line); background:var(--jh-card)">View processes →</a>
+      <div class="flex gap-2">
+        <button class="inline-flex items-center gap-1 text-sm font-medium px-3 py-2 rounded-xl border hover:opacity-90" style="color:var(--jh-blue); border-color:var(--jh-line); background:var(--jh-card)" (click)="exportExcel()">Export need-to-action (.xlsx)</button>
+        <a routerLink="/processes" class="inline-flex items-center gap-1 text-sm font-medium px-3 py-2 rounded-xl border hover:opacity-90" style="color:var(--jh-blue); border-color:var(--jh-line); background:var(--jh-card)">View processes →</a>
+      </div>
     </div>
 
     @if (loadingStats()) {
@@ -162,6 +165,20 @@ export class DashboardComponent implements OnInit {
     this.http.get<any>(`${APP.apiBase}/jobs?threshold_met=false&page_size=50`).subscribe({
       next: r => { this.reviewTop.set(((r.jobs||[]).sort((a:any,b:any)=>(b.score?.score||0)-(a.score?.score||0))).slice(0,6)); this.loadingReview.set(false); },
       error: () => this.loadingReview.set(false),
+    });
+  }
+
+  exportExcel() {
+    this.http.get(`${APP.apiBase}/jobs/export?scope=action`, { responseType: 'blob' }).subscribe({
+      next: (blob: Blob) => {
+        const name = `jobhunter_need_to_action_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = name; a.click();
+        URL.revokeObjectURL(url);
+        this.toast.success('Export downloaded ✓');
+      },
+      error: () => this.toast.error('Export failed.'),
     });
   }
 

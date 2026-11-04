@@ -128,6 +128,10 @@ const NEXT_STATES: Record<string, string[]> = {
             <option value="">All statuses</option>
             @for (s of statusOptions; track s) { <option [value]="s">{{ statusTitle(s) }}</option> }
           </select>
+          <select class="jh-input !w-auto !text-sm" [(ngModel)]="tableCompany" (ngModelChange)="loadTable(1)">
+            <option value="">All companies</option>
+            @for (c of companyOptions(); track c) { <option [value]="c">{{ c }}</option> }
+          </select>
           <select class="jh-input !w-auto !text-sm" [(ngModel)]="tableSort" (ngModelChange)="loadTable(1)">
             <option value="updated">Updated ↓</option>
             <option value="created">Created ↓</option>
@@ -281,6 +285,7 @@ export class ApplicationsComponent implements OnInit {
   tablePage = signal(1);
   tablePageSize = 20;
   tableStatus = '';
+  tableCompany = '';
   tableSort = 'updated';
   tableLoading = signal(false);
   timeline = signal<any[]>([]);
@@ -308,6 +313,18 @@ export class ApplicationsComponent implements OnInit {
   });
   hasArchivedJobs(): boolean { const c = this.kanban().find(x => x.status === 'archived'); return !!c && c.count > 0; }
   archivedCount(): number { return this.kanban().find(c => c.status === 'archived')?.count || 0; }
+
+  companyOptions = computed(() => {
+    const includeArch = this.showArchived();
+    const set = new Set<string>();
+    for (const col of this.kanban()) {
+      if (!includeArch && col.status === 'archived') continue;
+      for (const a of col.applications || []) {
+        if (a.job?.company) set.add(a.job.company);
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  });
 
   filterCards(list: any[]): any[] {
     const qq = this.q.trim().toLowerCase();
@@ -351,6 +368,7 @@ export class ApplicationsComponent implements OnInit {
     this.tableLoading.set(true);
     const params:any={page, page_size: this.tablePageSize, sort: this.tableSort};
     if(this.tableStatus) params.status=this.tableStatus;
+    if(this.tableCompany) params.company=this.tableCompany;
     if(this.q.trim()) params.search=this.q.trim();
     // hide archived in table unless explicitly filtered or showArchived
     if(!this.tableStatus && !this.showArchived()) {

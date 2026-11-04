@@ -233,112 +233,36 @@ async def get_due_users(db=None) -> list:
                 pass
 
 
-async def _scrape_queries_for_users(user_ids: list[str]) -> tuple[list, list]:
-    from app.database.models import User, ScraperRun
-
-    wanted_ids = set()
-    for uid in user_ids:
-        try:
-            wanted_ids.add(UUID(uid))
-        except Exception:
-            continue
-    primary: list = []
-    locations: list = []
-    role_words: list = []
-    try:
-        async with get_db_context() as db:
-            result = await db.execute(select(User).where(User.id.in_(wanted_ids)))
-            for user in result.scalars().all():
-                prefs = user.preferences or {}
-                locations.extend(prefs.get("locations") or [])
-                primary.extend(prefs.get("primary_skills") or [])
-                role_words.extend(prefs.get("roles") or [])
-                role_words.extend(prefs.get("keywords") or [])
-                if prefs.get("current_title"):
-                    role_words.append(prefs["current_title"])
-    except Exception as e:
-        logger.warning("scrape_queries_for_users_fallback", error=str(e)[:150])
-
-    def dedupe(items):
-        seen, out = set(), []
-        for i in items:
-            k = str(i).strip()
-            if k and k.lower() not in seen:
-                seen.add(k.lower())
-                out.append(k)
-        return out
-
-    ordered = dedupe(primary) if primary else []
-    role_words, locations = dedupe(role_words), dedupe(locations)
-    if ordered:
-        try:
-            async with get_db_context() as db:
-                total_runs = (
-                    await db.scalar(select(func.count()).select_from(ScraperRun)) or 0
-                )
-        except Exception:
-            total_runs = 0
-        width = C.FETCH_KEYWORDS_LIMIT
-        offset = (total_runs * width) % len(ordered)
-        rotated = ordered[offset:] + ordered[:offset]
-        keywords = rotated[:width]
-    else:
-        keywords = role_words or [
-            "software engineer",
-            "developer",
-            "data scientist",
-            "product manager",
-        ]
-    if not locations:
-        locations = ["India", "Remote", "Bangalore", "Mumbai"]
-    return keywords, locations
-
-
-async def run_scrape_for_users(
-    user_ids: list[str], source_filter: Optional[str] = None
-) -> int:
+async def _load_users(user_ids: list[str]) -> list:
     from app.database.models import User
 
-    if not user_ids:
-        return 0
     uuids = []
     for uid in user_ids:
         try:
             uuids.append(UUID(uid))
         except Exception:
             continue
+    if not uuids:
+        return []
     async with get_db_context() as db:
         result = await db.execute(select(User).where(User.id.in_(uuids)))
-        users = result.scalars().all()
+        return result.scalars().all()
+
+
+async def run_scrape_for_users(
+    user_ids: list[str], source_filter: Optional[str] = None
+) -> int:
+    users = await _load_users(user_ids)
+    if not users:
+        return 0
+    async with get_db_context() as db:
         for u in users:
             u.last_scrape_trigger_at = _utcnow()
         await db.commit()
         logger.info(
             "per_user_scrape_start", users=[u.email for u in users], count=len(users)
         )
-
-    keywords, locations = await _scrape_queries_for_users(user_ids)
-    logger.info(
-        "per_user_scrape_queries",
-        users=user_ids,
-        keywords=keywords,
-        locations=locations,
-    )
-
-    original_q = _scrape_queries
-
-    async def _patched(source=None):
-        return keywords, locations
-
-    import app.services.scheduler as _mod
-
-    _orig = _mod._scrape_queries
-    _mod._scrape_queries = _patched  # type: ignore
-    try:
-        total = await run_daily_scrape(source_filter)
-    finally:
-        _mod._scrape_queries = _orig
-    return total
+    return await run_daily_scrape(source_filter, users=users)
 
 
 async def trigger_manual_scrape(
@@ -380,66 +304,81 @@ async def trigger_manual_scrape(
             logger.warning("cooldown_set_failed", error=str(e)[:150])
 
 
-async def _scrape_queries(source: str | None = None) -> tuple[list, list]:
-    """Build search queries from users' PRIMARY / preferred SKILL tags only.
+def _dedupe(items) -> list:
+    seen, out = set(), []
+    for i in items:
+        k = str(i).strip()
+        if k and k.lower() not in seen:
+            seen.add(k.lower())
+            out.append(k)
+    return out
 
-    Secondary skills are additional, not mandatory — scraping them wastes the
-    hourly budget on weak matches on both platforms. Falls back to roles/titles,
-    then defaults when no primary exists.
+
+def _user_has_profile(user) -> bool:
+    if user.skills:
+        return True
+    prefs = user.preferences or {}
+    if prefs.get("locations"):
+        return True
+    return bool((user.resume_text or "").strip())
+
+
+async def _queries_for_user(user) -> tuple[list, list]:
+    """Build search queries for ONE user, anchored on their PRIMARY skills.
+
+    Each user gets their own pass so no user's results are diluted by another
+    user's mix. Keyword order = rotated PRIMARY skills only; secondary skills
+    are appended INTO the same query string (never searched as standalone
+    entities, since standalone secondaries pull jobs that don't match the
+    user's profile). Both lists rotate across runs within the
+    FETCH_KEYWORDS_LIMIT width so repeated scrapes vary coverage.
     """
-    from app.database.models import User, ScraperRun
+    from app.database.models import ScraperRun
 
-    primary: list = []
-    secondary: list = []
-    role_words: list = []
-    locations: list = []
-    try:
-        async with get_db_context() as db:
-            result = await db.execute(select(User).where(User.is_active == True))
-            for user in result.scalars().all():
-                prefs = user.preferences or {}
-                locations.extend(prefs.get("locations") or [])
-                user_primary = prefs.get("primary_skills") or []
-                primary.extend(user_primary)
-                primary_set = {str(s).lower() for s in user_primary}
-                secondary.extend(
-                    [
-                        s
-                        for s in (user.skills or [])
-                        if str(s).lower() not in primary_set
-                    ]
-                )
-                role_words.extend(prefs.get("roles") or [])
-                role_words.extend(prefs.get("keywords") or [])
-                if prefs.get("current_title"):
-                    role_words.append(prefs["current_title"])
-    except Exception as e:
-        logger.warning("scrape_queries_fallback", error=str(e)[:150])
+    prefs = user.preferences or {}
+    primaries = _dedupe(prefs.get("primary_skills") or [])
+    primary_set = {str(s).lower() for s in primaries}
+    secondaries = _dedupe(
+        [s for s in (user.skills or []) if str(s).lower() not in primary_set]
+    )
+    role_words = _dedupe(
+        (prefs.get("roles") or [])
+        + (prefs.get("keywords") or [])
+        + ([prefs["current_title"]] if prefs.get("current_title") else [])
+    )
+    locations = _dedupe(prefs.get("locations") or [])
 
-    def dedupe(items):
-        seen, out = set(), []
-        for i in items:
-            k = str(i).strip()
-            if k and k.lower() not in seen:
-                seen.add(k.lower())
-                out.append(k)
-        return out
-
-    ordered = dedupe(primary) if primary else []
-    role_words, locations = dedupe(role_words), dedupe(locations)
-
-    if ordered:
+    if primaries:
+        width = C.FETCH_KEYWORDS_LIMIT
+        sec_per_q = C.FETCH_SECONDARIES_PER_QUERY
         try:
             async with get_db_context() as db:
                 total_runs = (
-                    await db.scalar(select(func.count()).select_from(ScraperRun)) or 0
+                    await db.scalar(select(func.count()).select_from(ScraperRun))
+                    or 0
                 )
         except Exception:
             total_runs = 0
-        width = C.FETCH_KEYWORDS_LIMIT
-        offset = (total_runs * width) % len(ordered)
-        rotated = ordered[offset:] + ordered[:offset]
-        keywords = rotated[:width]
+        offset = (total_runs * width) % len(primaries)
+        pri_rot = primaries[offset:] + primaries[:offset]
+        if secondaries:
+            sec_offset = (total_runs * sec_per_q) % len(secondaries)
+            sec_rot = secondaries[sec_offset:] + secondaries[:sec_offset]
+        else:
+            sec_rot = []
+        keywords = []
+        si = 0
+        for p in pri_rot[:width]:
+            if not sec_rot:
+                keywords.append(p)
+                continue
+            chunk = []
+            for _ in range(sec_per_q):
+                k = sec_rot[si % len(sec_rot)]
+                si += 1
+                if k.lower() not in [c.lower() for c in chunk]:
+                    chunk.append(k)
+            keywords.append(" ".join([p] + chunk))
     else:
         keywords = role_words or [
             "software engineer",
@@ -449,6 +388,19 @@ async def _scrape_queries(source: str | None = None) -> tuple[list, list]:
         ]
     if not locations:
         locations = ["India", "Remote", "Bangalore", "Mumbai"]
+    if len(locations) > C.FETCH_LOCATIONS_LIMIT:
+        # Rotate so the FETCH_LOCATIONS_LIMIT-wide slice covers different
+        # cities each run instead of only the first entries.
+        try:
+            async with get_db_context() as db:
+                total_runs = (
+                    await db.scalar(select(func.count()).select_from(ScraperRun))
+                    or 0
+                )
+        except Exception:
+            total_runs = 0
+        loc_off = (total_runs * C.FETCH_LOCATIONS_LIMIT) % len(locations)
+        locations = locations[loc_off:] + locations[:loc_off]
     return keywords, locations
 
 
@@ -499,12 +451,33 @@ async def _wanted_locations(db) -> list:
     return locs
 
 
-async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
+async def _score_inserted_after_failure(source: str) -> None:
+    """Score jobs committed by earlier passes when a later pass fails or
+    times out, so partial results aren't left unscored."""
+    try:
+        from app.agents.graph import run_scoring_pipeline
+
+        await run_scoring_pipeline(source)
+    except Exception as e:  # never mask the original run failure
+        logger.warning("scoring_after_failure_skipped", source=source, error=str(e))
+
+
+async def run_daily_scrape(
+    source_filter: Optional[str] = None, users: Optional[list] = None
+) -> int:
+    from app.database.models import User
     from app.agents.fetcher.linkedin_guest import fetch_linkedin_jobs
     from app.agents.fetcher.naukri import fetch_naukri_jobs
 
     run_started_at = _utcnow()
     total_new = 0
+    if users is None:
+        async with get_db_context() as db:
+            result = await db.execute(select(User).where(User.is_active == True))
+            users = result.scalars().all()
+    if not users:
+        logger.info("scrape_no_users", users=0)
+        return 0
     sources = ["linkedin", "naukri"]
     if source_filter:
         sources = [source_filter]
@@ -533,132 +506,199 @@ async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
             await db.commit()
 
         try:
-            keywords, locations = await _scrape_queries(source)
-            logger.info(
-                "scrape_queries", source=source, keywords=keywords, locations=locations
-            )
-            try:
-                if source == "linkedin":
-                    jobs = await asyncio.wait_for(
-                        fetch_linkedin_jobs(keywords, locations),
-                        timeout=C.SCRAPE_RUN_TIMEOUT_SECONDS,
-                    )
-                elif source == "naukri":
-                    jobs = await asyncio.wait_for(
-                        fetch_naukri_jobs(keywords, locations),
-                        timeout=C.SCRAPE_RUN_TIMEOUT_SECONDS,
-                    )
-                else:
-                    continue
-            except asyncio.TimeoutError:
-                raise RuntimeError(
-                    f"{source} scrape exceeded {C.SCRAPE_RUN_TIMEOUT_SECONDS}s — "
-                    "partial results discarded, rotation continues next run"
-                )
-            jobs_found = len(jobs)
-
             from sqlalchemy.dialects.postgresql import insert as pg_insert
 
             from app.utils.skills import location_ok
             from app.utils.dedupe import job_fingerprint, jd_duplicate
 
+            # Coarse-key candidates with descriptions for JD similarity check —
+            # loaded once per source so later user passes also dedupe against
+            # jobs earlier passes inserted.
             async with get_db_context() as db:
-                wanted = await _wanted_locations(db)
-                # Coarse-key candidates with descriptions for JD similarity check
                 existing_rows = (
-                    await db.execute(
-                        select(Job.id, Job.dedup_key, Job.description).where(
-                            Job.dedup_key.is_not(None)
+                    (
+                        await db.execute(
+                            select(Job.id, Job.dedup_key, Job.description).where(
+                                Job.dedup_key.is_not(None)
+                            )
                         )
-                    )
-                ).all()
-                by_key: dict = {}
-                for jid, key, desc in existing_rows:
-                    by_key.setdefault(key, []).append((jid, desc or ""))
-                rows = []
-                skipped = 0
-                dupes = 0
-                for job_data in jobs:
-                    if not location_ok(job_data.get("location"), wanted):
-                        skipped += 1
-                        continue
-                    row = {k: v for k, v in job_data.items() if hasattr(Job, k)}
-                    row["dedup_key"] = job_fingerprint(
-                        row.get("title"), row.get("company")
-                    )
-                    # Same title+company is only a candidate — the JD decides.
-                    # Different teams, different JD → kept as a separate posting.
-                    is_dupe = any(
-                        jd_duplicate(row.get("description"), desc)
-                        for _, desc in by_key.get(row["dedup_key"], [])
-                    )
-                    if is_dupe:
-                        dupes += 1
-                        await _flag_reposts(
-                            db, row["dedup_key"], row.get("description")
-                        )
-                        continue
-                    by_key.setdefault(row["dedup_key"], []).append(
-                        (None, row.get("description") or "")
-                    )
-                    row.setdefault("fetched_at", _utcnow())
-                    rows.append(row)
-                # Revisit enrichment: same source+id seen before with a thin
-                # snippet, now carrying the full JD → upgrade stored text+tags
-                enriched = 0
-                if rows:
-                    from app.utils.skills import merge_skills
+                    ).all()
+                )
+            by_key: dict = {}
+            for jid, key, desc in existing_rows:
+                by_key.setdefault(key, []).append((jid, desc or ""))
 
-                    have = {(r.get("source"), r.get("source_job_id")) for r in rows}
-                    existing = (
-                        (
-                            await db.execute(
-                                select(Job).where(
-                                    Job.source == source,
-                                    Job.source_job_id.in_([sid for _, sid in have]),
+            # One pass per DISTINCT user query plan. Users with profiles get
+            # their own keywords+locations and run FIRST. Empty profiles only
+            # produce a single generic catch-all pass when NO user has a
+            # profile (jobs are global and scored for every user regardless of
+            # which pass found them, so junk/empty test accounts need no pass).
+            profiled = [u for u in users if _user_has_profile(u)]
+            fallback = [u for u in users if not _user_has_profile(u)]
+            plan_users = profiled if profiled else fallback[:1]
+            seen_plans: set = set()
+            plans: list = []
+            for u in plan_users:
+                keywords, locations = await _queries_for_user(u)
+                plan_key = (tuple(keywords), tuple(locations))
+                if plan_key in seen_plans:
+                    logger.info(
+                        "scrape_user_plan_reused",
+                        source=source,
+                        user=u.email,
+                        keywords=keywords,
+                    )
+                    continue
+                seen_plans.add(plan_key)
+                plans.append((u, keywords, locations))
+
+            for u, keywords, locations in plans:
+                logger.info(
+                    "scrape_user_queries",
+                    source=source,
+                    user=u.email,
+                    keywords=keywords,
+                    locations=locations,
+                )
+                try:
+                    if source == "linkedin":
+                        jobs = await asyncio.wait_for(
+                            fetch_linkedin_jobs(keywords, locations),
+                            timeout=C.SCRAPE_RUN_TIMEOUT_SECONDS,
+                        )
+                    elif source == "naukri":
+                        jobs = await asyncio.wait_for(
+                            fetch_naukri_jobs(keywords, locations),
+                            timeout=C.SCRAPE_RUN_TIMEOUT_SECONDS,
+                        )
+                    else:
+                        break
+                except asyncio.TimeoutError:
+                    raise RuntimeError(
+                        f"{source} scrape for {u.email} exceeded "
+                        f"{C.SCRAPE_RUN_TIMEOUT_SECONDS}s — jobs found in "
+                        "earlier passes are kept and scored, rotation continues "
+                        "next run"
+                    )
+                jobs_found += len(jobs)
+
+                async with get_db_context() as db:
+                    wanted = await _wanted_locations(db)
+                    rows = []
+                    skipped = 0
+                    dupes = 0
+                    blank = 0
+                    for job_data in jobs:
+                        if not location_ok(job_data.get("location"), wanted):
+                            skipped += 1
+                            continue
+                        row = {k: v for k, v in job_data.items() if hasattr(Job, k)}
+                        row["dedup_key"] = job_fingerprint(
+                            row.get("title"), row.get("company")
+                        )
+                        desc = row.get("description") or ""
+                        # No description and no tags → nothing to score/verify.
+                        # Never store a content-less listing (it only becomes
+                        # 0% Review spam); re-appears once a scrape carries the
+                        # real JD.
+                        if not desc.strip() and not (row.get("skills_required") or []):
+                            blank += 1
+                            continue
+                        existing_key = by_key.get(row["dedup_key"], [])
+                        described_key = [
+                            (jid, d) for jid, d in existing_key if d.strip()
+                        ]
+                        # Same title+company is only a candidate — the JD
+                        # decides. Different teams, different JD → kept as a
+                        # separate posting.
+                        is_dupe = any(
+                            jd_duplicate(row.get("description"), d)
+                            for _, d in existing_key
+                        )
+                        # Same title+company repost whose snippet can't prove a
+                        # different JD (e.g. LinkedIn reposts scraped without a
+                        # description) → treat as the same role, don't re-insert.
+                        if is_dupe or (not desc.strip() and described_key):
+                            dupes += 1
+                            await _flag_reposts(
+                                db, row["dedup_key"], row.get("description")
+                            )
+                            continue
+                        by_key.setdefault(row["dedup_key"], []).append(
+                            (None, row.get("description") or "")
+                        )
+                        row.setdefault("fetched_at", _utcnow())
+                        rows.append(row)
+                    # Revisit enrichment: same source+id seen before with a thin
+                    # snippet, now carrying the full JD → upgrade stored text+tags
+                    enriched = 0
+                    if rows:
+                        from app.utils.skills import merge_skills
+
+                        have = {(r.get("source"), r.get("source_job_id")) for r in rows}
+                        existing = (
+                            (
+                                await db.execute(
+                                    select(Job).where(
+                                        Job.source == source,
+                                        Job.source_job_id.in_(
+                                            [sid for _, sid in have]
+                                        ),
+                                    )
                                 )
                             )
+                            .scalars()
+                            .all()
                         )
-                        .scalars()
-                        .all()
-                    )
-                    for job in existing:
-                        fresh = next(
-                            (
-                                r
-                                for r in rows
-                                if r.get("source_job_id") == job.source_job_id
-                            ),
-                            None,
-                        )
-                        if (
-                            fresh
-                            and len(fresh.get("description") or "")
-                            > len(job.description or "") + 200
-                        ):
-                            job.description = fresh["description"]
-                            job.skills_required = merge_skills(
-                                job.skills_required, fresh.get("skills_required")
+                        for job in existing:
+                            fresh = next(
+                                (
+                                    r
+                                    for r in rows
+                                    if r.get("source_job_id")
+                                    == job.source_job_id
+                                ),
+                                None,
                             )
-                            enriched += 1
-                    if enriched:
+                            if (
+                                fresh
+                                and len(fresh.get("description") or "")
+                                > len(job.description or "") + 200
+                            ):
+                                job.description = fresh["description"]
+                                job.skills_required = merge_skills(
+                                    job.skills_required,
+                                    fresh.get("skills_required"),
+                                )
+                                enriched += 1
+                        if enriched:
+                            logger.info(
+                                "descriptions_enriched",
+                                source=source,
+                                enriched=enriched,
+                            )
+                    if skipped:
                         logger.info(
-                            "descriptions_enriched", source=source, enriched=enriched
+                            "location_filtered", source=source, skipped=skipped
                         )
-                if skipped:
-                    logger.info("location_filtered", source=source, skipped=skipped)
-                if dupes:
-                    logger.info("content_dupes_skipped", source=source, dupes=dupes)
-                if rows:
-                    result = await db.execute(
-                        pg_insert(Job)
-                        .values(rows)
-                        .on_conflict_do_nothing(
-                            index_elements=["source", "source_job_id"]
+                    if dupes:
+                        logger.info(
+                            "content_dupes_skipped", source=source, dupes=dupes
                         )
-                    )
-                    jobs_new = result.rowcount or 0
-                await db.commit()
+                    if blank:
+                        logger.info(
+                            "blank_listings_skipped", source=source, blank=blank
+                        )
+                    if rows:
+                        result = await db.execute(
+                            pg_insert(Job)
+                            .values(rows)
+                            .on_conflict_do_nothing(
+                                index_elements=["source", "source_job_id"]
+                            )
+                        )
+                        jobs_new += result.rowcount or 0
+                    await db.commit()
 
             if jobs_new > 0:
                 from app.agents.graph import run_scoring_pipeline
@@ -679,6 +719,8 @@ async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
                     await db.commit()
         except BlockedError as e:
             scraper_pool.record_failure(source)
+            if jobs_new > 0:
+                await _score_inserted_after_failure(source)
             async with get_db_context() as db:
                 result = await db.execute(
                     select(ScraperRun).where(ScraperRun.id == run_id)
@@ -696,6 +738,8 @@ async def run_daily_scrape(source_filter: Optional[str] = None) -> int:
             scraper_pool.record_failure(source)
             msg = str(e)
             is_blocked = "403" in msg or "429" in msg or "blocked" in msg.lower()
+            if jobs_new > 0:
+                await _score_inserted_after_failure(source)
             async with get_db_context() as db:
                 result = await db.execute(
                     select(ScraperRun).where(ScraperRun.id == run_id)

@@ -60,6 +60,20 @@ async def get_current_admin_user(
     return current_user
 
 
+async def get_optional_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    db: AsyncSession = Depends(get_db),
+) -> Optional[User]:
+    """Return the authenticated user, or None if no credentials were sent.
+
+    Invalid/expired credentials still raise 401 (unlike get_optional_admin_user,
+    which also swallows authenticated non-admins).
+    """
+    if not credentials:
+        return None
+    return await get_current_user(credentials, db)
+
+
 async def get_optional_admin_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: AsyncSession = Depends(get_db),

@@ -17,6 +17,13 @@ logger = structlog.get_logger()
 
 
 class LinkedInGuestFetcher(BaseFetcher):
+    _DESC_SELECTORS = (
+        ".description__text",
+        ".show-more-less-html__markup",
+        ".description",
+        "section.description",
+    )
+
     def __init__(self):
         super().__init__("linkedin")
         self.base_url = C.LINKEDIN_GUEST_URL
@@ -107,6 +114,15 @@ class LinkedInGuestFetcher(BaseFetcher):
                         job["description"] = await self._fetch_description(
                             detail_page, job["source_job_id"]
                         )
+                        if len(job["description"]) < C.JD_MIN_FULL_CHARS:
+                            # Guest API came back thin/empty — open the actual
+                            # listing and read the JD off the page so the job is
+                            # never stored blank (blank → skills guessed from title).
+                            alt = await self._fetch_listing_description(
+                                detail_page, job.get("job_url")
+                            )
+                            if len(alt) > len(job["description"]):
+                                job["description"] = alt
                 except Exception as e:
                     logger.warning(
                         "detail_failed", job_id=job["source_job_id"], error=str(e)[:120]
@@ -124,21 +140,38 @@ class LinkedInGuestFetcher(BaseFetcher):
         url = f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job_id}"
         if not await self._safe_goto(page, url, wait_until="domcontentloaded"):
             return ""
+        await self._wait_description(page, 8000)
+        # Guest API page is small and focused — body-text fallback is safe here
+        return self._parse_description(await page.content(), allow_body=True)
+
+    async def _fetch_listing_description(self, page, job_url: str) -> str:
+        """Fallback: open the actual listing and read the JD from the page.
+
+        Used when the guest API returns nothing/thin text. Without this the job
+        would be stored with an empty description and later scored on title-only
+        guesses. Listing pages carry heavy nav chrome, so only description
+        containers are trusted here (no body-text fallback).
+        """
+        if not job_url:
+            return ""
+        if job_url.startswith("/"):
+            job_url = f"https://www.linkedin.com{job_url}"
+        if not await self._safe_goto(page, job_url, wait_until="domcontentloaded"):
+            return ""
+        await self._wait_description(page, 10000)
+        return self._parse_description(await page.content(), allow_body=False)
+
+    async def _wait_description(self, page, timeout: int) -> None:
         try:
             await page.wait_for_selector(
-                ".description__text, .show-more-less-html__markup, .description",
-                timeout=8000,
+                ", ".join(self._DESC_SELECTORS), timeout=timeout
             )
         except Exception:
             pass
-        content = await page.content()
+
+    def _parse_description(self, content: str, allow_body: bool) -> str:
         soup = BeautifulSoup(content, "html.parser")
-        for sel in (
-            ".description__text",
-            ".show-more-less-html__markup",
-            ".description",
-            "section.description",
-        ):
+        for sel in self._DESC_SELECTORS:
             desc = soup.select_one(sel)
             if desc:
                 text = desc.get_text(separator="\n", strip=True)
@@ -149,6 +182,8 @@ class LinkedInGuestFetcher(BaseFetcher):
         )
         text = desc.get_text(separator="\n", strip=True) if desc else ""
         if len(text) < 100:
+            if not allow_body:
+                return ""
             body_text = soup.get_text(separator="\n", strip=True)
             if len(body_text) > 500:
                 return body_text[: C.JOB_DESC_MAX_CHARS]

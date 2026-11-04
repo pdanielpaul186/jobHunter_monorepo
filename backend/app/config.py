@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     HF_EMBED_MODEL: str = "BAAI/bge-small-en-v1.5"
     EMBEDDINGS_ENABLED: bool = True
     REGISTRATION_MODE: str = "invite"
+    ADMIN_EMAIL: Optional[str] = None
+    ADMIN_PASSWORD: Optional[str] = None
+    ADMIN_NAME: str = "Administrator"
     CRON_SECRET: Optional[str] = None
     ENABLE_SCHEDULER: bool = True
     EXTERNAL_CRON_ENABLED: bool = False

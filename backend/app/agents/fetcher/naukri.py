@@ -1,7 +1,7 @@
 import asyncio
 import re
 from typing import List, Dict, Any, Optional
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from app.agents.fetcher.base_fetcher import BaseFetcher
 from app.services.camoufox_pool import camoufox_pool
@@ -116,9 +116,13 @@ class NaukriFetcher(BaseFetcher):
             detail_budget = max(
                 0, C.NAUKRI_DETAIL_CAP - getattr(self, "_details_this_run", 0)
             )
-            for i, job in enumerate(jobs):
-                if i >= detail_budget or not job.get("job_url"):
+            done = 0
+            for job in jobs:
+                if done >= detail_budget:
                     break
+                if not job.get("job_url"):
+                    continue
+                done += 1
                 try:
                     await page.goto(
                         job["job_url"], timeout=settings.SCRAPE_TIMEOUT * 1000
@@ -126,33 +130,65 @@ class NaukriFetcher(BaseFetcher):
                     await page.wait_for_timeout(2000)
                     await self._assert_not_blocked(page, self.source)
                     desc = await self._extract_full_description(page)
-                    if len(desc) > len(job.get("description") or ""):
+                    if desc and (
+                        len(desc) >= C.JD_MIN_FULL_CHARS
+                        or len(desc) > len(job.get("description") or "")
+                    ):
                         job["description"] = desc
                 except Exception as e:
                     logger.warning(
                         "detail_failed", job_id=job["source_job_id"], error=str(e)[:120]
                     )
-                if (i + 1) % 5 == 0:
-                    logger.info("naukri_details_progress", done=i + 1)
-            self._details_this_run = getattr(self, "_details_this_run", 0) + min(
-                len(jobs), detail_budget
-            )
+                if done % 5 == 0:
+                    logger.info("naukri_details_progress", done=done)
+            self._details_this_run = getattr(self, "_details_this_run", 0) + done
 
         logger.info(
             "naukri_page_done", keyword=keyword, location=location, jobs=len(jobs)
         )
         return jobs
 
+    _DESC_SELECTORS = (
+        "section[class*=job-desc]",
+        "section.job-desc",
+        "div[class*=job-description]",
+        "div[class*=job-desc]",
+        "#job-description",
+    )
+
     async def _extract_full_description(self, page) -> str:
+        text = await self._try_description(page)
+        if len(text) >= C.JD_MIN_FULL_CHARS:
+            return text[: C.JOB_DESC_MAX_CHARS]
+        # Lazy-loaded JD: Naukri often renders the description only after
+        # scrolling. Scroll to the bottom, then try the selectors again.
         try:
-            await page.wait_for_selector("section[class*=job-desc]", timeout=8000)
+            await page.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
+            await page.wait_for_timeout(1500)
+            text = await self._try_description(page)
         except Exception:
             pass
+        return text[: C.JOB_DESC_MAX_CHARS] if len(text) >= 100 else ""
+
+    async def _try_description(self, page) -> str:
         try:
-            text = await page.locator("section[class*=job-desc]").first.inner_text()
-            return text.strip()[: C.JOB_DESC_MAX_CHARS]
+            await page.wait_for_selector(self._DESC_SELECTORS[0], timeout=6000)
         except Exception:
-            return ""
+            pass
+        best = ""
+        for sel in self._DESC_SELECTORS:
+            try:
+                loc = page.locator(sel).first
+                if await loc.count() == 0:
+                    continue
+                text = (await loc.inner_text(timeout=5000)).strip()
+            except Exception:
+                continue
+            if len(text) > len(best):
+                best = text
+            if len(text) >= 100:
+                break
+        return best
 
     async def _parse_card(self, card) -> Optional[Dict[str, Any]]:
         job_id = await card.get_attribute("data-job-id")

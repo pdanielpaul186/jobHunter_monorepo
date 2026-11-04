@@ -76,6 +76,9 @@ services:
       ENABLE_SCHEDULER: "False"
       EXTERNAL_CRON_ENABLED: "True"
       REGISTRATION_MODE: "open"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMe_Admin123!}
+      ADMIN_NAME: ${ADMIN_NAME:-Administrator}
     ports:
       - "8000:8000"
     depends_on:
@@ -100,6 +103,9 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/jobhunter
       OLLAMA_BASE_URL: http://ollama:11434
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMe_Admin123!}
+      ADMIN_NAME: ${ADMIN_NAME:-Administrator}
     command: ["python", "worker.py", "--loop", "--interval", "900"]
     depends_on:
       postgres:

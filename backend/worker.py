@@ -47,17 +47,42 @@ async def _run_once(source=None):
 
 async def _run_tick(source=None):
     await _ensure_pools()
+    from app.utils.time import utcnow_naive as utcnow
+    from sqlalchemy import select
     from app.database.session import get_db_context
-    from app.services.scheduler import get_due_users, run_scrape_for_users
+    from app.database.models import ScraperRun, ScraperStatus
+    from app.services.scheduler import get_due_users, run_scrape_for_users, run_daily_scrape
+    from app.services.scraper_pool import scraper_pool
+
+    total = 0
+    async with get_db_context() as db:
+        result = await db.execute(
+            select(ScraperRun.source)
+            .where(
+                ScraperRun.status == ScraperStatus.FROZEN,
+                ScraperRun.frozen_until.is_not(None),
+                ScraperRun.frozen_until <= utcnow(),
+            )
+            .distinct()
+        )
+        expired = result.scalars().all()
+    for src in expired:
+        if scraper_pool.is_frozen(src):
+            print(f"[worker] tick: frozen source not yet recoverable: {src}")
+            continue
+        print(f"[worker] tick: retrying expired frozen source: {src}")
+        total += await run_daily_scrape(src)
 
     async with get_db_context() as db:
         due = await get_due_users(db)
     if not due:
+        if total > 0:
+            return total
         print("[worker] tick: no users due")
         return 0
     ids = [str(u.id) for u in due]
     print(f"[worker] tick: due users={[u.email for u in due]} ids={ids}")
-    total = await run_scrape_for_users(ids, source_filter=source)
+    total += await run_scrape_for_users(ids, source_filter=source)
     print(f"[worker] tick done: new={total}")
     return total
 

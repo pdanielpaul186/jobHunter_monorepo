@@ -7,6 +7,7 @@ from fastapi import (
     BackgroundTasks,
     Request,
 )
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, text
 from typing import List, Optional
@@ -17,7 +18,7 @@ import structlog
 from app.api.deps import (
     get_current_user,
     get_current_admin_user,
-    get_optional_admin_user,
+    get_optional_user,
     assert_not_dismissed,
 )
 from app.database.session import AsyncSessionLocal, get_db
@@ -187,6 +188,129 @@ async def search_jobs_semantic(
     )
 
 
+@router.get("/export", include_in_schema=True)
+async def export_jobs_excel(
+    scope: str = Query("both", pattern="^(both|review|action)$"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Export the user's job scan to an .xlsx workbook.
+
+    Sheets: "Matched for Your Profile" (discovered matches waiting on the
+    board) and "For Review" (scored jobs below the user's threshold).
+    Columns: Title, Platform, Company, Link, Score.
+    """
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    from app.database.models import Application, ApplicationStatus, JobScore
+
+    dismissed = select(DismissedJob.job_id).where(
+        DismissedJob.user_id == current_user.id
+    )
+
+    # Need action — applications sitting in the discovered column
+    action_rows: List[Job] = []
+    if scope in ("both", "action"):
+        action_rows = (
+            (
+                await db.execute(
+                    select(Job)
+                    .join(Application, Application.job_id == Job.id)
+                    .where(Application.user_id == current_user.id)
+                    .where(Application.status == ApplicationStatus.DISCOVERED)
+                    .where(~Job.id.in_(dismissed))
+                    .order_by(Job.company.asc(), Job.title.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    # For review — scored but below the bar, not yet tracked (mirrors /review)
+    review_rows: List[Job] = []
+    if scope in ("both", "review"):
+        tracked = select(Application.job_id).where(
+            Application.user_id == current_user.id
+        )
+        review_rows = (
+            (
+                await db.execute(
+                    select(Job)
+                    .join(
+                        JobScore,
+                        and_(
+                            JobScore.job_id == Job.id,
+                            JobScore.user_id == current_user.id,
+                        ),
+                    )
+                    .where(JobScore.threshold_met == False)  # noqa: E712
+                    .where(~Job.id.in_(dismissed))
+                    .where(~Job.id.in_(tracked))
+                    .order_by(JobScore.score.desc().nullslast())
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    scores_res = await db.execute(
+        select(JobScore).where(JobScore.user_id == current_user.id)
+    )
+    scores = {s.job_id: s for s in scores_res.scalars().all()}
+
+    wb = Workbook()
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill("solid", fgColor="1F4E79")
+    header_cells = ["Title", "Platform", "Company", "Link", "Score"]
+
+    def _fill_sheet(ws, rows: List[Job]):
+        for col, h in enumerate(header_cells, start=1):
+            c = ws.cell(row=1, column=col, value=h)
+            c.font = header_font
+            c.fill = header_fill
+        for i, job in enumerate(rows, start=2):
+            ws.cell(row=i, column=1, value=job.title)
+            ws.cell(row=i, column=2, value=job.source)
+            ws.cell(row=i, column=3, value=job.company)
+            link = ws.cell(row=i, column=4, value=job.job_url)
+            if job.job_url:
+                link.hyperlink = job.job_url
+                link.style = "Hyperlink"
+            sc = scores.get(job.id)
+            ws.cell(row=i, column=5, value=sc.score if sc else None)
+        widths = [50, 10, 28, 60, 8]
+        for col, w in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(col)].width = w
+        ws.freeze_panes = "A2"
+
+    ws_action = wb.active
+    ws_action.title = "Matched for Your Profile"
+    _fill_sheet(ws_action, action_rows)
+
+    ws_review = wb.create_sheet("For Review")
+    _fill_sheet(ws_review, review_rows)
+
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    from app.utils.time import utcnow_naive
+
+    stamp = utcnow_naive().strftime("%Y%m%d_%H%M")
+    fname = f"jobhunter_job_scan_{stamp}.xlsx"
+    return Response(
+        content=buf.getvalue(),
+        media_type=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
 @router.get("/{job_id}", response_model=JobWithScore)
 async def get_job(
     job_id: UUID,
@@ -325,8 +449,20 @@ async def _rescore_user_jobs(user_id: str):
                     if user
                     else C.DEFAULT_SCORE_THRESHOLD
                 )
-                from app.utils.skills import location_ok
+                from app.utils.skills import location_ok, stack_conflict
+                from app.utils.seniority import seniority_ok
 
+                stack_mismatch = stack_conflict(
+                    job.title, list(job.skills_required or []), user_skills
+                )
+                seniority_pass, seniority_reason = seniority_ok(
+                    job.title,
+                    job.description or "",
+                    job.requirements or "",
+                    (user.preferences or {}).get("experience_years")
+                    if user
+                    else None,
+                )
                 met = (
                     score_result["score"] >= C.MIN_DISCOVERY_SCORE
                     and (
@@ -336,7 +472,22 @@ async def _rescore_user_jobs(user_id: str):
                 ) and location_ok(
                     job.location,
                     (user.preferences or {}).get("locations") if user else [],
-                )
+                ) and not stack_mismatch and seniority_pass
+                if stack_mismatch:
+                    logger.info(
+                        "stack_conflict_blocked",
+                        job_id=str(job.id),
+                        user_id=user_id,
+                        title=(job.title or "")[:80],
+                    )
+                if not seniority_pass:
+                    logger.info(
+                        "seniority_blocked",
+                        job_id=str(job.id),
+                        user_id=user_id,
+                        title=(job.title or "")[:80],
+                        reason=seniority_reason,
+                    )
                 db.add(
                     JobScore(
                         user_id=UUID(user_id),
@@ -397,7 +548,7 @@ async def trigger_scrape(
     request: Request,
     source: Optional[str] = Query(None),
     force: bool = Query(False),
-    current_user: Optional[User] = Depends(get_optional_admin_user),
+    current_user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     from app.services.scheduler import trigger_manual_scrape

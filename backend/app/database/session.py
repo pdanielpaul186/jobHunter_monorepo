@@ -222,5 +222,49 @@ async def init_db() -> None:
         _log.info("db_migrate_done")
 
 
+async def ensure_bootstrap_admin() -> None:
+    """Create the configured local admin once without resetting existing data."""
+    from sqlalchemy import select
+    from app.database.models import User
+    from app import constants as C
+    from app.utils.security import hash_password
+
+    email = (settings.ADMIN_EMAIL or "").strip().lower()
+    password = settings.ADMIN_PASSWORD
+    if not email or not password:
+        return
+
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(select(User).where(User.email == email))
+        user = result.scalar_one_or_none()
+        if user:
+            changed = False
+            if not user.is_admin:
+                user.is_admin = True
+                changed = True
+            if not user.is_active:
+                user.is_active = True
+                changed = True
+            if changed:
+                await db.commit()
+            return
+
+        db.add(User(
+            email=email,
+            name=settings.ADMIN_NAME,
+            password_hash=hash_password(password),
+            is_admin=True,
+            is_active=True,
+            preferences={
+                "locations": [], "roles": [], "salary_min": None,
+                "salary_max": None, "score_threshold": C.DEFAULT_SCORE_THRESHOLD,
+                "keywords": [], "excluded_keywords": [], "remote_only": False,
+            },
+            skills=[],
+        ))
+        await db.commit()
+        _log.info("bootstrap_admin_created", email=email)
+
+
 async def close_db() -> None:
     await engine.dispose()

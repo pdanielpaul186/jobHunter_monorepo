@@ -27,8 +27,9 @@ ROLE_THRESHOLD_ADJUSTMENTS = {
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
 SCORING_BATCH_LIMIT = 100
-FETCH_KEYWORDS_LIMIT = 3
-FETCH_LOCATIONS_LIMIT = 3
+FETCH_KEYWORDS_LIMIT = 5
+FETCH_SECONDARIES_PER_QUERY = 2
+FETCH_LOCATIONS_LIMIT = 2
 RESULTS_PER_PAGE_NAUKRI = 20
 
 # Overload retry (502 / temporarily overloaded → wait 10 min, retry)
@@ -61,15 +62,23 @@ JD_SNIPPET_CHARS = 3000
 # Stored job description cap (chars) — full text for tagging + detail view
 JOB_DESC_MAX_CHARS = 8000
 
+# Below this the stored text is a snippet/fragment, not a real JD — triggers
+# the fallback that opens the actual listing page and reads the description
+JD_MIN_FULL_CHARS = 300
+
 # LinkedIn detail pages per run (each is an HTTP request; caps run length so the
 # hourly rate limiter never parks the run for an hour and rotation covers the rest)
-LINKEDIN_DETAIL_CAP = 30
+LINKEDIN_DETAIL_CAP = 15
 
-# Naukri full-JD pages per run (shares the 20/hr budget with ~9 search pages)
-NAUKRI_DETAIL_CAP = 10
+# Naukri full-JD pages per run (shares the hourly budget with ~9 search pages)
+NAUKRI_DETAIL_CAP = 6
 
 # Hard ceiling per source scrape — never hang forever; next run continues via rotation
 SCRAPE_RUN_TIMEOUT_SECONDS = 2700
+
+# Rate limiter: waits above this are treated as a freeze (fast-fail + auto-retry
+# after the freeze window) instead of sleeping the entire run into a timeout.
+RATE_LIMIT_FREEZE_WAIT = 300
 
 # Deadline scheduler: rolling estimate inputs + safety buffer
 SCHEDULE_HISTORY_RUNS = 5
@@ -139,6 +148,28 @@ LANGUAGES = {
     "css",
     "nodejs",
     "node js",
+}
+
+# Title phrases that pin the job's primary stack to a language above.
+# Used to veto stack mismatches ("Java Developer" vs a Node/JS profile)
+# before the framework word itself would be ambiguous in prose.
+FRAMEWORK_LANGS = {
+    "spring boot": "java",
+    "spring": "java",
+    "kotlin": "kotlin",
+    "django": "python",
+    "flask": "python",
+    "fastapi": "python",
+    "rails": "ruby",
+    "ruby on rails": "ruby",
+    "laravel": "php",
+    "asp.net": "c#",
+    ".net": "c#",
+    "express.js": "node js",
+    "express": "node js",
+    "next.js": "node js",
+    "nest.js": "node js",
+    "golang": "go",
 }
 
 # Discovery floor: below this score a job stays in Review, never Discovered

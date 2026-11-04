@@ -14,6 +14,8 @@ import structlog
 from camoufox.async_api import AsyncCamoufox
 
 from app.config import get_settings
+from app import constants as C
+from app.services.scraper_pool import BlockedError
 
 settings = get_settings()
 logger = structlog.get_logger()
@@ -73,6 +75,11 @@ class CamoufoxPool:
         if len(self.request_times) >= limit_per_hour:
             wait = self.request_times[0] + 3600 - now + random.uniform(1, 5)
             if wait > 0:
+                if wait > C.RATE_LIMIT_FREEZE_WAIT:
+                    raise BlockedError(
+                        f"naukri rate limited — ~{wait:.0f}s cooldown needed; "
+                        "run frozen, retried later"
+                    )
                 logger.info("camoufox_rate_wait", wait_seconds=round(wait, 1))
                 await asyncio.sleep(wait)
         await asyncio.sleep(

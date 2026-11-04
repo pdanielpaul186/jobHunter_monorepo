@@ -186,6 +186,11 @@ async def _process_upload(task_id: str, user_id: str, parsed_text: str, tmp_path
                 prefs["current_title"] = current_title
             if experience:
                 prefs["experience"] = experience
+            from app.utils.seniority import estimate_experience_years
+
+            est_years = estimate_experience_years(parsed_text)
+            if est_years:
+                prefs["experience_years"] = est_years
             user.preferences = prefs
             await db.commit()
 

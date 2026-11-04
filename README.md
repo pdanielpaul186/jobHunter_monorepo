@@ -70,7 +70,9 @@ job-hunter/
 │   └── Dockerfile                  # multi-stage node → nginx
 ├── docs/                           # ← see Documentation table above
 ├── docker-compose.yml              # postgres + redis + ollama + backend + worker + frontend
-├── .env.example                    # copy to .env, local defaults
+├── run.sh / run.command            # one-click start (macOS/Linux)
+├── run.ps1                         # one-click start (Windows PowerShell)
+├── .env.example                    # template copied by the launchers (real secrets generated)
 ├── init-pgvector.sql
 └── README.md
 ```
@@ -81,6 +83,26 @@ job-hunter/
 - Ports free: 5432 (pg), 6379 (redis), 8000 (api), 8080 (ui), 11434 (ollama)
 
 ## Quick Start (Local Docker)
+
+### One-click (recommended)
+
+Double-click **`run.command`** (macOS) or right-click **`run.ps1`** → *Run with PowerShell* (Windows), or run:
+
+```bash
+./run.sh        # macOS / Linux
+./run.ps1       # Windows PowerShell
+```
+
+The launcher does everything automatically:
+
+1. Checks Docker Desktop is installed **and running** (prints a hint if not)
+2. Creates `.env` from `.env.example` with **fresh random `JWT_SECRET` / `CRON_SECRET`** if it doesn't exist (so nothing shared contains weak or real secrets)
+3. Runs `docker compose up -d --build` (builds images + pulls Ollama models)
+4. Waits for the backend health check, then opens the browser
+
+> **First run is 10–20 min** on a normal laptop (Docker image build + ~4 GB of local LLM models). Later runs start in seconds. The configured bootstrap admin is created automatically.
+
+### Manual
 
 ```bash
 git clone <repo>
@@ -96,8 +118,9 @@ docker compose logs -f backend      # should show "Application startup complete"
 open http://localhost:8080          # Angular UI (via nginx → backend:8000)
 open http://localhost:8000/api/v1/health  # {"status":"healthy", ...}
 
-# First user becomes admin (REGISTRATION_MODE=open by default)
-# Register at http://localhost:8080/signup then login
+# The configured admin is created automatically on backend startup.
+# Set ADMIN_EMAIL / ADMIN_PASSWORD / ADMIN_NAME in .env, then login at:
+# http://localhost:8080/login
 
 # Pull Ollama models (first time, inside ollama container)
 docker exec jobhunter-ollama ollama pull nomic-embed-text
@@ -118,6 +141,12 @@ docker compose down        # keep data
 docker compose down -v     # wipe postgres/redis/ollama data
 ```
 
+The named Docker volumes persist data when containers are restarted from Docker
+Desktop or with `docker compose down`. Use `docker compose down -v` only when
+you intentionally want to erase the database, Redis data, and downloaded models.
+Admin bootstrap is idempotent: restarts do not create duplicates or reset the
+existing admin password.
+
 ## Configuration (.env)
 
 Key vars (see `.env.example`):
@@ -126,6 +155,9 @@ DATABASE_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/jobhunter  # o
 JWT_SECRET=<openssl rand -hex 32>
 CORS_ORIGINS=["http://localhost:4200","http://localhost:8080"]
 REGISTRATION_MODE=open        # open = anyone can register, invite = needs code, closed = admin only
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=<strong-local-password>
+ADMIN_NAME=Administrator
 CRON_SECRET=<rand>            # used by worker tick via X-Cron-Secret header
 ENABLE_SCHEDULER=False        # false → API doesn't run APScheduler (worker does)
 EXTERNAL_CRON_ENABLED=True    # true → API skips scheduler, worker loop handles it

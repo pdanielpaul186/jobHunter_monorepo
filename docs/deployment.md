@@ -80,6 +80,7 @@ cp .env backend/.env   # host fallback for `uvicorn` outside docker (optional)
 | `LLM_BACKEND` | `ollama` | — | `groq` fallback needs `GROQ_API_KEY` |
 | `OLLAMA_BASE_URL` | `http://ollama:11434` (docker) / `http://localhost:11434` (host) | — | compose sets to `http://ollama:11434` |
 | `REGISTRATION_MODE` | `open` | — | `open` = anyone registers; `invite` needs code; `closed` = admin only |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | — | — | Bootstrap admin created once at backend startup |
 | `ENABLE_SCHEDULER` / `EXTERNAL_CRON_ENABLED` | `False` / `True` | — | `False/True` = worker loop handles per-user `scrape_times`; `True/False` = legacy APScheduler in API |
 | `CORS_ORIGINS` | `["http://localhost:4200","http://localhost:8080","http://127.0.0.1:4200","http://127.0.0.1:8080"]` | — | 4200 = `ng serve`, 8080 = nginx |
 | `GROQ_API_KEY` / `HF_API_TOKEN` | optional | Groq console / HF tokens | leave empty for pure local; `EMBEDDINGS_ENABLED=False` disables vector search |
@@ -131,9 +132,11 @@ docker exec jobhunter-ollama ollama pull llama3.2:3b
 open http://localhost:8080          # nginx → backend:8000
 open http://localhost:8000/api/v1/health
 
-# 7. register (first user → admin)
-# UI: http://localhost:8080/signup → email + password (≥8) → name → Create
-# or API:
+# 7. login with the bootstrap admin
+# Set ADMIN_EMAIL / ADMIN_PASSWORD in .env before starting Docker.
+# The backend creates that account once and preserves it across restarts.
+# UI: http://localhost:8080/login
+# Existing API registration remains available for additional users:
 curl -s -X POST http://127.0.0.1:8000/api/v1/auth/register \
   -H "Content-Type: application/json" \
   -d '{"email":"admin@example.com","password":"AdminPass123","name":"Admin"}' | jq

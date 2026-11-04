@@ -134,6 +134,11 @@ class ScraperPool:
             oldest = self.request_times[source][0]
             wait_time = oldest + window - now + random.uniform(1, 5)
             if wait_time > 0:
+                if wait_time > C.RATE_LIMIT_FREEZE_WAIT:
+                    raise BlockedError(
+                        f"{source} rate limited — ~{wait_time:.0f}s cooldown "
+                        "needed; run frozen, retried later"
+                    )
                 logger.info("rate_limit_wait", source=source, wait_seconds=wait_time)
                 await asyncio.sleep(wait_time)
 
@@ -214,7 +219,16 @@ class ScraperPool:
 
     def is_frozen(self, source: str) -> bool:
         cb = self.circuit_breakers[source]
-        return cb.state == "open"
+        if cb.state != "open":
+            return False
+        if (
+            cb.last_failure
+            and (utcnow() - cb.last_failure).total_seconds() > cb.recovery_timeout
+        ):
+            cb.state = "closed"
+            cb.failures = 0
+            return False
+        return True
 
     def get_freeze_until(self, source: str) -> Optional[datetime]:
         cb = self.circuit_breakers[source]

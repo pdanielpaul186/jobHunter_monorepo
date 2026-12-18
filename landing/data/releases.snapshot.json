@@ -1,0 +1,17 @@
+[
+  {
+    "tag_name": "v0.1.0.1",
+    "name": "Job Hunter v0.1.0.1",
+    "published_at": "2026-12-18T20:09:04Z",
+    "html_url": "https://github.com/pdanielpaul186/jobHunter_monorepo/releases/tag/v0.1.0.1",
+    "body": "Initial packaged release with Docker-local stack, multi-platform job fetchers, AI scoring, and application tracking.",
+    "assets": [
+      {
+        "name": "jobhunter-v0.1.0.1.zip",
+        "size": 313925,
+        "browser_download_url": "https://github.com/pdanielpaul186/jobHunter_monorepo/releases/download/v0.1.0.1/jobhunter-v0.1.0.1.zip"
+      }
+    ],
+    "zipball_url": "https://api.github.com/repos/pdanielpaul186/jobHunter_monorepo/zipball/v0.1.0.1"
+  }
+]

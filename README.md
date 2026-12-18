@@ -52,6 +52,7 @@ Angular (http://localhost:8080) ←→ FastAPI (http://localhost:8000) ←→ Po
 ## Project Structure
 ```
 job-hunter/
+├── landing/                        # Static marketing site + GitHub Releases download section
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                 # FastAPI, CORS, lifespan
@@ -214,6 +215,20 @@ Per-user scrape schedule is set in UI: **Settings → Scrape schedule** (`enable
 - `Dockerfile.cloud` → `Dockerfile.cloud.disabled`
 - `frontend/vercel.json` removed (nginx handles `/api` → `backend:8000`)
 - `.github/workflows/cron.yml` + `deploy.yml` → `.disabled` (worker loop replaces external cron)
+
+## CI and release branch
+
+| Workflow | When | What |
+|----------|------|------|
+| [CI](.github/workflows/ci.yml) | Pull requests **into `release`**, pushes to `dev` | Frontend production build, backend pytest smoke + import check, landing snapshot validation, Docker image build (CI args) |
+| [Release](.github/workflows/release.yml) | Push to `release` | Same [Build](.github/workflows/build.yml) gate, then tags and uploads a GitHub Release zip |
+
+**Branch protection on `release` (recommended):**
+
+1. **Settings → Branches → Add rule** for `release`.
+2. Enable **Require a pull request before merging** (so changes flow via PR, not only direct push).
+3. Enable **Require status checks to pass** and select **`Build / build`** (reusable workflow job name shown on PRs). If you do not see it yet, open any PR into `release` once and wait for CI to finish—the check appears after the first run.
+4. Pushes that land on `release` still run the **Release** workflow; its `build` job must pass before a GitHub Release is created. Production Docker images run full `camoufox fetch`; CI uses `SKIP_CAMOUFOX_FETCH=1` for speed.
 
 ## License
 

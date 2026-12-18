@@ -10,7 +10,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --upgrade pip && pip install -r requirements.txt
-RUN camoufox fetch
+# CI sets SKIP_CAMOUFOX_FETCH=1 to validate the image without downloading browsers.
+ARG SKIP_CAMOUFOX_FETCH=0
+RUN if [ "$SKIP_CAMOUFOX_FETCH" = "0" ]; then camoufox fetch; fi
 
 COPY backend/ ./backend/
 WORKDIR /app/backend

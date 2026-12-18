@@ -1,5 +1,7 @@
-# Create a GitHub Release (with source zip) on every push to the default release branch.
-# Set the repo default branch to `release` on GitHub (Settings → General).
+# Create a GitHub Release (with source zip) on every push to the release branch.
+# Build must pass before a release is published — broken code never ships.
+#
+# Branch protection (recommended): Settings → Branches → release → require status check "build".
 name: Release
 
 on:
@@ -7,16 +9,22 @@ on:
     branches: [release]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: read
+      actions: write
+
   release:
+    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4

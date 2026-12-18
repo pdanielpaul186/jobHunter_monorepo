@@ -30,7 +30,8 @@ backend/*.log
 *.docx
 !requirements*.txt
 
-# IDE / OS
+# IDE / OS / Cursor (skills, repo-context — keep local)
+.cursor/
 .vscode/
 .idea/
 .DS_Store
@@ -44,3 +45,9 @@ postgres_data/
 # Misc
 /tmp/
 *.tmp
+
+# Local docker log captures and scrape notes (never commit)
+logs/
+
+# Local issue tracker (not published to GitHub)
+issues/

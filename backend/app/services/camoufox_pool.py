@@ -40,6 +40,7 @@ class CamoufoxPool:
                         humanize=True,
                         locale="en-IN",
                         block_webrtc=True,
+                        i_know_what_im_doing=True,
                     )
                     self._browser = await launcher.__aenter__()
                     self._launcher = launcher
@@ -78,7 +79,7 @@ class CamoufoxPool:
                 if wait > C.RATE_LIMIT_FREEZE_WAIT:
                     raise BlockedError(
                         f"naukri rate limited — ~{wait:.0f}s cooldown needed; "
-                        "run frozen, retried later"
+                        "frozen, retried later"
                     )
                 logger.info("camoufox_rate_wait", wait_seconds=round(wait, 1))
                 await asyncio.sleep(wait)
@@ -91,6 +92,11 @@ class CamoufoxPool:
     async def get_page(self, limit_per_hour: int = 20) -> AsyncIterator:
         if self._browser is None:
             await self.start()
+        if self._browser is None:
+            raise BlockedError(
+                "Naukri browser (Camoufox) is not available — "
+                "run `camoufox fetch` in the backend image or set SCRAPE_NAUKRI_ENABLED=False"
+            )
         await self._wait_rate_limit(limit_per_hour)
         page = await self._browser.new_page()
         try:

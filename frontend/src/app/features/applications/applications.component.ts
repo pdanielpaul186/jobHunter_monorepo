@@ -182,6 +182,9 @@ const NEXT_STATES: Record<string, string[]> = {
           <div class="min-w-0">
             <h2 class="text-lg font-extrabold leading-tight" style="color:var(--jh-ink)">{{ selected().job?.title }}</h2>
             <p class="text-sm mt-1 flex flex-wrap gap-2 items-center" style="color:var(--jh-gray)"><span class="jh-source" [class.jh-source-linkedin]="selected().job?.source==='linkedin'" [class.jh-source-naukri]="selected().job?.source==='naukri'">{{ selected().job?.source }}</span> {{ selected().job?.company }} • {{ selected().job?.location }}</p>
+            @if (selected().job?.job_url) {
+              <a [href]="selected().job.job_url" target="_blank" rel="noopener noreferrer" class="inline-flex mt-2 text-sm font-medium underline" style="color:var(--jh-blue)">Open original posting →</a>
+            }
           </div>
           <button class="jh-btn-ghost shrink-0" (click)="closeDetail()">✕</button>
         </div>
@@ -241,10 +244,14 @@ const NEXT_STATES: Record<string, string[]> = {
             @if (selected().interview_scheduled_at) { <span>· Interview {{ selected().interview_scheduled_at | date:'medium' }}</span> }
             @if (selected().offer_received_at) { <span>· Offer {{ selected().offer_received_at | date:'mediumDate' }}</span> }
             @if (selected().rejected_at) { <span>· Rejected {{ selected().rejected_at | date:'mediumDate' }}</span> }
-            @if (selected().job?.job_url) { <span>· <a [href]="selected().job.job_url" target="_blank" rel="noopener noreferrer" class="underline" style="color:var(--jh-blue)">Open posting ↗</a></span> }
           </div>
-          @if (selected().job?.job_url) {
-            <a [href]="selected().job.job_url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center w-full mt-1 text-sm font-semibold py-2 rounded-xl border hover:opacity-90" style="background:var(--jh-blue); color:#fff; border-color:var(--jh-blue)">Open original posting on {{ selected().job.source === 'linkedin' ? 'LinkedIn' : selected().job.source === 'naukri' ? 'Naukri' : 'platform' }} ↗</a>
+          @if (selected().status === 'discovered' || selected().status === 'archived') {
+            <div class="grid gap-2 pt-1 border-t" [ngClass]="selected().status === 'discovered' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'" style="border-color:var(--jh-line)">
+              @if (selected().status === 'discovered') {
+                <button type="button" class="jh-btn-bar" (click)="markAppliedSelected()" [disabled]="modalMoving()">Mark applied ✓</button>
+              }
+              <button type="button" class="jh-btn-bar jh-btn-danger" (click)="dismissSelected()" [disabled]="modalMoving()">Dismiss job ✕</button>
+            </div>
           }
           <div>
             <h3 class="font-semibold text-sm mb-1">Description</h3>
@@ -252,9 +259,7 @@ const NEXT_STATES: Record<string, string[]> = {
             @if (selected().job?.requirements) { <h3 class="font-semibold text-sm mt-3 mb-1">Requirements</h3><p class="text-sm leading-relaxed whitespace-pre-wrap" style="color:var(--jh-gray)">{{ selected().job?.requirements }}</p> }
           </div>
           @if (selected().notes) { <div><h3 class="font-semibold text-sm mb-1">Notes</h3><p class="text-sm whitespace-pre-wrap" style="color:var(--jh-gray)">{{ selected().notes }}</p></div> }
-          @if (selected().status === 'discovered' || selected().status === 'archived') {
-            <button class="jh-btn-danger jh-btn-small" (click)="dismissSelected()">Dismiss job ✕</button>
-          } @else {
+          @if (selected().status !== 'discovered' && selected().status !== 'archived') {
             <p class="text-xs" style="color:var(--jh-muted)">Dismiss unavailable once engaged — move or archive instead.</p>
           }
         </div>
@@ -342,6 +347,12 @@ export class ApplicationsComponent implements OnInit {
       next: () => { this.refresh(); this.loadTable(this.tablePage()); this.toast.success(`Moved to ${next} ✓`); },
       error: () => this.toast.error('Move failed.'),
     });
+  }
+
+  markAppliedSelected() {
+    const cur = this.selected();
+    if (!cur || cur.status !== 'discovered') return;
+    this.moveFromModal('applied');
   }
 
   moveFromModal(next: string) {

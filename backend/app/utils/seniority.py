@@ -70,6 +70,20 @@ def estimate_experience_years(resume_text: str) -> int | None:
     return None
 
 
+def naukri_search_experience_band(
+    user_years: int | None,
+    *,
+    below: int = 2,
+    above: int = 5,
+) -> tuple[int, int] | None:
+    """Naukri jobapi expects experience=min,max (years). None = omit filter."""
+    if user_years is None or user_years < 1:
+        return None
+    lo = max(0, int(user_years) - below)
+    hi = min(30, int(user_years) + above)
+    return lo, hi
+
+
 def seniority_ok(
     title: str,
     description: str = "",

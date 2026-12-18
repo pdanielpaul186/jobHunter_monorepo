@@ -573,8 +573,13 @@ async def trigger_scrape(
                     detail=f"Scrape cooldown: {retry_after // 60}m {retry_after % 60}s remaining. Retry with ?force=true to trigger anyway.",
                     headers={"Retry-After": str(retry_after)},
                 )
+        current_user.last_scrape_trigger_at = _utcnow()
+        await db.commit()
     background_tasks.add_task(
-        trigger_manual_scrape, source, current_user.id if current_user else None
+        trigger_manual_scrape,
+        source,
+        str(current_user.id) if current_user else None,
+        force,
     )
     return {
         "detail": "Scrape started in background — watch Recent Runs below",
@@ -657,17 +662,26 @@ async def get_scraper_status(
             )
             success_rate = success_count / len(runs_24h)
 
-        is_frozen = bool(
+        from app.services.scraper_pool import scraper_pool
+
+        db_frozen = bool(
             last_run
             and last_run.frozen_until
             and last_run.frozen_until > _utcnow()
         )
+        mem_frozen = scraper_pool.is_frozen(source)
+        is_frozen = db_frozen or mem_frozen
+        frozen_until = None
+        if db_frozen and last_run:
+            frozen_until = last_run.frozen_until
+        elif mem_frozen:
+            frozen_until = scraper_pool.get_freeze_until(source)
 
         response.append(
             ScraperStatusResponse(
                 source=source,
                 is_frozen=is_frozen,
-                frozen_until=last_run.frozen_until if last_run else None,
+                frozen_until=frozen_until,
                 last_run=ScraperRunResponse.model_validate(last_run)
                 if last_run
                 else None,

@@ -236,6 +236,12 @@ class ScraperPool:
             return cb.last_failure + timedelta(seconds=cb.recovery_timeout)
         return None
 
+    def reset_source(self, source: str) -> None:
+        """Admin/force retry: clear in-memory circuit breaker for one source."""
+        if source in self.circuit_breakers:
+            self.circuit_breakers[source].record_success()
+            logger.info("circuit_breaker_reset", source=source)
+
 
 class BlockedError(Exception):
     pass

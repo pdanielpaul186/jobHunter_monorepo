@@ -124,6 +124,17 @@ button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
 button[mat-button], button[mat-raised-button] { width: auto; }
 .jh-btn-small { padding: 0.35rem 0.8rem; font-size: 0.82rem; width: auto; white-space: nowrap; }
+.jh-btn-bar {
+  min-height: 2.5rem;
+  padding: 0.55rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  width: 100%;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 .jh-btn-ghost { background: transparent; color: var(--jh-gray); box-shadow: none; border: 1px solid var(--jh-line); }
 .jh-btn-ghost:hover:not(:disabled) { background: var(--jh-blue-soft); color: var(--jh-blue); border-color: var(--jh-blue); }
 .jh-btn-danger { background: var(--jh-red); box-shadow: 0 1px 2px rgba(225, 29, 72, 0.3); }

@@ -248,12 +248,34 @@ def stack_conflict(
     return not (effective & user_langs)
 
 
+_LOCATION_TOKENS = {
+    "bangalore": ("bangalore", "bengaluru"),
+    "bengaluru": ("bangalore", "bengaluru"),
+    "gurgaon": ("gurgaon", "gurugram"),
+    "gurugram": ("gurgaon", "gurugram"),
+    "delhi": ("delhi", "new delhi", "ncr"),
+    "mumbai": ("mumbai", "bombay"),
+    "chennai": ("chennai", "madras"),
+}
+
+
+def _pref_matches_job_location(pref: str, job_lower: str) -> bool:
+    if pref in job_lower:
+        return True
+    for token in _LOCATION_TOKENS.get(pref, (pref,)):
+        if token in job_lower:
+            return True
+    return False
+
+
 def location_ok(job_location: str | None, user_locations: Iterable[Any] | None) -> bool:
     """Job passes the user's location filter. Remote counts only if wanted."""
     prefs = [str(x).strip().lower() for x in (user_locations or []) if str(x).strip()]
     if not prefs:
         return True
     jl = (job_location or "").lower()
+    if not jl.strip():
+        return False
     if "remote" in jl:
         return "remote" in prefs
-    return any(p in jl for p in prefs if p != "remote")
+    return any(_pref_matches_job_location(p, jl) for p in prefs if p != "remote")

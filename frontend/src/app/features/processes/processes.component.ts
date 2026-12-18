@@ -20,8 +20,7 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
       </div>
       <div class="flex gap-2 flex-wrap">
         @if (isAdmin()) {
-          <button (click)="triggerScrape('linkedin')" [disabled]="loading()">Trigger LinkedIn</button>
-          <button class="jh-btn-ghost" (click)="triggerScrape('naukri')" [disabled]="loading()">Trigger Naukri</button>
+          <button (click)="triggerJobScrape()" [disabled]="loading()" title="LinkedIn then Naukri in one background run">Run job scrape</button>
         } @else {
           <span class="text-sm self-center" style="color:var(--jh-muted)">Scrapes are triggered by the admin account.</span>
         }
@@ -35,7 +34,7 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
     <div class="jh-card" style="border-left:4px solid var(--jh-amber)">
       <h3 class="font-bold">Good to know</h3>
       <ul class="list-disc pl-5 text-sm mt-2 space-y-1" style="color:var(--jh-gray)">
-        <li>Runs take <strong>10–25 min in background</strong> — trigger and carry on; digest arrives when done.</li>
+        <li><strong>Run job scrape</strong> runs LinkedIn then Naukri back-to-back (10–25 min total in background).</li>
         <li><strong>FROZEN</strong> sources thaw and retry on their own. Dismissed jobs stay hidden everywhere.</li>
       </ul>
     </div>
@@ -136,7 +135,7 @@ export class ProcessesComponent implements OnInit, OnDestroy {
   loading = signal(false);
   msg = signal('');
   confirmScrape = signal<string | null>(null);
-  private pendingScrape: string | null = null;
+  private pendingForce = false;
   refreshMs = APP.processesRefreshMs;
   private timer: any = null;
 
@@ -170,22 +169,38 @@ export class ProcessesComponent implements OnInit, OnDestroy {
     this.http.get<any>(`${APP.apiBase}/health`).subscribe({ next: h=>{ this.health.set(h); this.loading.set(false); }, error: ()=>this.loading.set(false) });
   }
 
-  triggerScrape(source: string, force=false) {
-    this.msg.set(`Starting ${source} scrape…`);
-    const url=`${APP.apiBase}/jobs/scrape/trigger?source=${source}`+(force?'&force=true':'');
-    this.http.post<any>(url, {}).subscribe({
-      next: r=>{ this.msg.set(r.detail||`${source} scrape started.`); this.toast.success(`${source} scrape started ✓`); this.refresh(); setTimeout(()=>this.refresh(),15000); setTimeout(()=>this.refresh(),60000); },
-      error: err=>{
-        const detail=err.error?.detail||err.message;
-        if (err.status===429) { this.pendingScrape=source; this.confirmScrape.set(detail); }
-        else { this.msg.set(`Trigger failed: ${detail}`); this.toast.error('Scrape trigger failed.'); }
+  triggerJobScrape(force = false) {
+    const anyFrozen = this.statuses().some(s => s.is_frozen);
+    const useForce = force || anyFrozen;
+    this.msg.set(`Starting job scrape (LinkedIn → Naukri)…${useForce ? ' (force/thaw)' : ''}`);
+    const url = `${APP.apiBase}/jobs/scrape/trigger` + (useForce ? '?force=true' : '');
+    this.http.post<{ detail?: string; source?: string }>(url, {}).subscribe({
+      next: r => {
+        this.msg.set(r.detail || 'Job scrape started — LinkedIn then Naukri.');
+        this.toast.success('Job scrape started ✓');
+        this.refresh();
+        setTimeout(() => this.refresh(), 15000);
+        setTimeout(() => this.refresh(), 60000);
+      },
+      error: err => {
+        const detail = err.error?.detail || err.message;
+        if (err.status === 429) {
+          this.pendingForce = true;
+          this.confirmScrape.set(detail);
+        } else {
+          this.msg.set(`Trigger failed: ${detail}`);
+          this.toast.error('Scrape trigger failed.');
+        }
       },
     });
   }
 
   doConfirmScrape() {
-    const s=this.pendingScrape; this.confirmScrape.set(null);
-    if (s) this.triggerScrape(s, true);
+    this.confirmScrape.set(null);
+    if (this.pendingForce) {
+      this.pendingForce = false;
+      this.triggerJobScrape(true);
+    }
   }
 
   exportExcel() {

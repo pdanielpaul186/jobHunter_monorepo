@@ -1,6 +1,6 @@
-import { Component, signal, OnInit, inject, computed } from '@angular/core';
+import { Component, signal, OnInit, inject } from '@angular/core';
 import { CommonModule, Location } from '@angular/common';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { APP } from '../../core/constants';
 import { ToastService } from '../../core/toast.service';
@@ -8,7 +8,7 @@ import { ToastService } from '../../core/toast.service';
 @Component({
   selector: 'app-job-detail',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule],
   template: `
   <div class="jh-page max-w-3xl">
     <button class="jh-btn-ghost !px-3 !py-1.5 text-sm mb-4" (click)="back()">← Back</button>
@@ -40,7 +40,7 @@ import { ToastService } from '../../core/toast.service';
           <div class="mt-3"><span class="jh-tag jh-tag-primary">Passed on language: {{ languagesMatched().join(', ') }}</span></div>
         }
         @if (job().job_url) {
-          <a [href]="job().job_url" target="_blank" class="inline-flex mt-3 text-sm font-medium underline" style="color:var(--jh-blue)">Open original posting →</a>
+          <a [href]="job().job_url" target="_blank" rel="noopener noreferrer" class="inline-flex mt-3 text-sm font-medium underline" style="color:var(--jh-blue)">Open original posting →</a>
         }
       </div>
 
@@ -77,11 +77,12 @@ import { ToastService } from '../../core/toast.service';
         }
       </div>
 
-      <div class="flex flex-wrap gap-2">
-        <button (click)="track()" [disabled]="tracked()"> {{ tracked() ? 'Tracked ✓' : 'Track this job' }}</button>
-        <a [routerLink]="['/prep', job().id]"><button class="jh-btn-ghost">Interview prep</button></a>
-        <button class="jh-btn-danger" (click)="dismiss()">Dismiss ✕</button>
-        @if (job().job_url) { <a [href]="job().job_url" target="_blank"><button class="jh-btn-ghost">Open posting →</button></a> }
+      <div class="grid gap-2 max-w-2xl" [ngClass]="canMarkApplied() ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'">
+        <button type="button" class="jh-btn-bar" (click)="track()" [disabled]="tracked() || applying()">{{ tracked() ? 'Tracked ✓' : 'Track this job' }}</button>
+        @if (canMarkApplied()) {
+          <button type="button" class="jh-btn-bar" (click)="markApplied()" [disabled]="applying()">{{ applicationStatus() === 'applied' ? 'Applied ✓' : 'Mark applied ✓' }}</button>
+        }
+        <button type="button" class="jh-btn-bar jh-btn-danger" (click)="dismiss()" [disabled]="applying()">Dismiss ✕</button>
       </div>
       @if (msg()) { <p class="text-sm mt-3" style="color:var(--jh-muted)">{{ msg() }}</p> }
     } @else {
@@ -105,6 +106,9 @@ export class JobDetailComponent implements OnInit {
   msg = signal('');
   loading = signal(true);
   tracked = signal(false);
+  applicationId = signal<string | null>(null);
+  applicationStatus = signal<string | null>(null);
+  applying = signal(false);
 
   ngOnInit() {
     const id = this.route.snapshot.paramMap.get('id')!;
@@ -117,18 +121,96 @@ export class JobDetailComponent implements OnInit {
         this.languagesMatched.set(d.score?.languages_matched || []);
         this.languagePass.set(!!d.score?.language_pass);
         this.loading.set(false);
+        this.loadApplicationForJob(id);
       },
       error: () => this.loading.set(false),
     });
+  }
+
+  loadApplicationForJob(jobId: string) {
+    this.http.get<any[]>(`${APP.apiBase}/applications/kanban`).subscribe({
+      next: k => {
+        for (const col of k || []) {
+          for (const a of col.applications || []) {
+            if (a.job?.id === jobId) {
+              this.applicationId.set(a.id);
+              this.applicationStatus.set(a.status);
+              this.tracked.set(true);
+              return;
+            }
+          }
+        }
+      },
+    });
+  }
+
+  canMarkApplied(): boolean {
+    const st = this.applicationStatus();
+    if (!st) return true;
+    return ['discovered', 'archived'].includes(st);
   }
 
   back() { this.location.back(); }
 
   track() {
     if (this.tracked()) return;
-    this.http.post(`${APP.apiBase}/applications`, { job_id: this.job().id }).subscribe({
-      next: () => { this.tracked.set(true); this.msg.set('Added to board ✓'); this.toast.success('Tracked → Discovered ✓'); },
+    this.http.post<{ id: string; status?: string }>(`${APP.apiBase}/applications`, { job_id: this.job().id }).subscribe({
+      next: app => {
+        this.tracked.set(true);
+        this.applicationId.set(app.id);
+        this.applicationStatus.set(app.status || 'discovered');
+        this.msg.set('Added to board ✓');
+        this.toast.success('Tracked → Discovered ✓');
+      },
       error: err => { this.msg.set(err.error?.detail || 'Could not track (maybe already added).'); this.toast.error('Could not track.'); },
+    });
+  }
+
+  markApplied() {
+    if (this.applicationStatus() === 'applied' || this.applying()) return;
+    this.applying.set(true);
+    const patchApplied = (appId: string) => {
+      this.http.patch(`${APP.apiBase}/applications/${appId}`, { status: 'applied' }).subscribe({
+        next: () => {
+          this.applicationId.set(appId);
+          this.applicationStatus.set('applied');
+          this.tracked.set(true);
+          this.applying.set(false);
+          this.toast.success('Marked applied ✓');
+        },
+        error: () => { this.applying.set(false); this.toast.error('Could not update status.'); },
+      });
+    };
+    const appId = this.applicationId();
+    if (appId) {
+      patchApplied(appId);
+      return;
+    }
+    this.http.post<{ id: string; status?: string }>(`${APP.apiBase}/applications`, { job_id: this.job().id }).subscribe({
+      next: app => patchApplied(app.id),
+      error: err => {
+        if (err.status === 400) {
+          this.http.get<any[]>(`${APP.apiBase}/applications/kanban`).subscribe({
+            next: k => {
+              const jobId = this.job().id;
+              for (const col of k || []) {
+                for (const a of col.applications || []) {
+                  if (a.job?.id === jobId) {
+                    patchApplied(a.id);
+                    return;
+                  }
+                }
+              }
+              this.applying.set(false);
+              this.toast.error('Job is on the board but could not be found.');
+            },
+            error: () => { this.applying.set(false); this.toast.error('Could not track job.'); },
+          });
+        } else {
+          this.applying.set(false);
+          this.toast.error('Could not track job.');
+        }
+      },
     });
   }
 

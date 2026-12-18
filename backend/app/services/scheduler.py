@@ -14,6 +14,7 @@ from app.services.scraper_pool import scraper_pool, BlockedError
 from app.database.session import get_db_context
 from app.database.models import ScraperRun, ScraperStatus, Job
 from app.utils.time import utcnow_naive as _utcnow
+from app.utils.naukri_url import absolute_naukri_url, normalize_job_row_for_storage
 
 settings = get_settings()
 logger = structlog.get_logger()
@@ -265,22 +266,72 @@ async def run_scrape_for_users(
     return await run_daily_scrape(source_filter, users=users)
 
 
+async def _thaw_source_if_expired(db, source: str) -> None:
+    """If the last DB freeze window ended, reset the in-memory breaker."""
+    from app.database.models import ScraperRun, ScraperStatus
+
+    last = (
+        await db.execute(
+            select(ScraperRun)
+            .where(ScraperRun.source == source)
+            .order_by(ScraperRun.started_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if (
+        last
+        and last.status == ScraperStatus.FROZEN
+        and last.frozen_until
+        and last.frozen_until <= _utcnow()
+    ):
+        scraper_pool.reset_source(source)
+
+
+def _user_id_uuid(user_id) -> Optional[UUID]:
+    if user_id is None:
+        return None
+    if isinstance(user_id, UUID):
+        return user_id
+    return UUID(str(user_id))
+
+
 async def trigger_manual_scrape(
-    source: Optional[str] = None, triggered_by: Optional[str] = None
+    source: Optional[str] = None,
+    triggered_by: Optional[str] = None,
+    force: bool = False,
 ):
     logger.info(
-        "manual_scrape_start", source=source or "all", triggered_by=triggered_by
+        "manual_scrape_start",
+        source=source or "all",
+        triggered_by=triggered_by,
+        force=force,
     )
-    total_new = await run_daily_scrape(source)
+    users = None
+    if triggered_by:
+        loaded = await _load_users([str(triggered_by)])
+        if not loaded:
+            logger.warning(
+                "manual_scrape_aborted",
+                reason="trigger_user_not_found",
+                id=triggered_by,
+            )
+            return
+        users = loaded
+        async with get_db_context() as db:
+            for u in users:
+                u.last_scrape_trigger_at = _utcnow()
+            await db.commit()
+    total_new = await run_daily_scrape(source, users=users, force=force)
     logger.info("manual_scrape_done", source=source or "all", new_jobs=total_new)
     if total_new == 0 and triggered_by:
         try:
             async with get_db_context() as db:
                 from app.database.models import User
 
-                result = await db.execute(
-                    select(User).where(User.id == __import__("uuid").UUID(triggered_by))
-                )
+                uid = _user_id_uuid(triggered_by)
+                if not uid:
+                    raise ValueError("missing triggered_by")
+                result = await db.execute(select(User).where(User.id == uid))
                 user = result.scalar_one_or_none()
                 if user:
                     user.last_scrape_trigger_at = None
@@ -293,9 +344,10 @@ async def trigger_manual_scrape(
             async with get_db_context() as db:
                 from app.database.models import User
 
-                result = await db.execute(
-                    select(User).where(User.id == __import__("uuid").UUID(triggered_by))
-                )
+                uid = _user_id_uuid(triggered_by)
+                if not uid:
+                    raise ValueError("missing triggered_by")
+                result = await db.execute(select(User).where(User.id == uid))
                 user = result.scalar_one_or_none()
                 if user:
                     user.last_scrape_trigger_at = _utcnow()
@@ -463,7 +515,9 @@ async def _score_inserted_after_failure(source: str) -> None:
 
 
 async def run_daily_scrape(
-    source_filter: Optional[str] = None, users: Optional[list] = None
+    source_filter: Optional[str] = None,
+    users: Optional[list] = None,
+    force: bool = False,
 ) -> int:
     from app.database.models import User
     from app.agents.fetcher.linkedin_guest import fetch_linkedin_jobs
@@ -487,11 +541,20 @@ async def run_daily_scrape(
         if not getattr(settings, f"SCRAPE_{source.upper()}_ENABLED", True):
             logger.info("scrape_source_disabled", source=source)
             continue
-        if scraper_pool.is_frozen(source):
-            logger.info("scraper_frozen_skipping", source=source)
+        async with get_db_context() as db:
+            await _thaw_source_if_expired(db, source)
+        if force:
+            scraper_pool.reset_source(source)
+        if scraper_pool.is_frozen(source) and not force:
+            logger.warning(
+                "scraper_frozen_skipping",
+                source=source,
+                hint="wait for thaw or use Trigger with cooldown bypass (force)",
+            )
             continue
 
         jobs_found, jobs_new = 0, 0
+        skipped_total = dupes_total = blank_total = 0
         run_id = None
         logger.info("scrape_creating_run", source=source)
         async with get_db_context() as db:
@@ -540,7 +603,8 @@ async def run_daily_scrape(
             plans: list = []
             for u in plan_users:
                 keywords, locations = await _queries_for_user(u)
-                plan_key = (tuple(keywords), tuple(locations))
+                exp_years = (u.preferences or {}).get("experience_years")
+                plan_key = (tuple(keywords), tuple(locations), exp_years)
                 if plan_key in seen_plans:
                     logger.info(
                         "scrape_user_plan_reused",
@@ -550,15 +614,16 @@ async def run_daily_scrape(
                     )
                     continue
                 seen_plans.add(plan_key)
-                plans.append((u, keywords, locations))
+                plans.append((u, keywords, locations, exp_years))
 
-            for u, keywords, locations in plans:
+            for u, keywords, locations, exp_years in plans:
                 logger.info(
                     "scrape_user_queries",
                     source=source,
                     user=u.email,
                     keywords=keywords,
                     locations=locations,
+                    experience_years=exp_years,
                 )
                 try:
                     if source == "linkedin":
@@ -568,7 +633,9 @@ async def run_daily_scrape(
                         )
                     elif source == "naukri":
                         jobs = await asyncio.wait_for(
-                            fetch_naukri_jobs(keywords, locations),
+                            fetch_naukri_jobs(
+                                keywords, locations, experience_years=exp_years
+                            ),
                             timeout=C.SCRAPE_RUN_TIMEOUT_SECONDS,
                         )
                     else:
@@ -593,6 +660,7 @@ async def run_daily_scrape(
                             skipped += 1
                             continue
                         row = {k: v for k, v in job_data.items() if hasattr(Job, k)}
+                        row = normalize_job_row_for_storage(row)
                         row["dedup_key"] = job_fingerprint(
                             row.get("title"), row.get("company")
                         )
@@ -660,9 +728,14 @@ async def run_daily_scrape(
                                 ),
                                 None,
                             )
+                            if not fresh:
+                                continue
+                            if job.source == "naukri" and fresh.get("job_url"):
+                                fixed = absolute_naukri_url(fresh["job_url"])
+                                if fixed and job.job_url != fixed:
+                                    job.job_url = fixed
                             if (
-                                fresh
-                                and len(fresh.get("description") or "")
+                                len(fresh.get("description") or "")
                                 > len(job.description or "") + 200
                             ):
                                 job.description = fresh["description"]
@@ -677,6 +750,9 @@ async def run_daily_scrape(
                                 source=source,
                                 enriched=enriched,
                             )
+                    skipped_total += skipped
+                    dupes_total += dupes
+                    blank_total += blank
                     if skipped:
                         logger.info(
                             "location_filtered", source=source, skipped=skipped
@@ -715,6 +791,8 @@ async def run_daily_scrape(
                     run.status = ScraperStatus.SUCCESS
                     run.jobs_found = jobs_found
                     run.jobs_new = jobs_new
+                    run.frozen_until = None
+                    run.error = None
                     run.completed_at = _utcnow()
                     await db.commit()
         except BlockedError as e:
@@ -761,7 +839,13 @@ async def run_daily_scrape(
 
         total_new += jobs_new
         logger.info(
-            "scrape_completed", source=source, jobs_found=jobs_found, new=jobs_new
+            "scrape_completed",
+            source=source,
+            jobs_found=jobs_found,
+            jobs_new=jobs_new,
+            location_skipped=skipped_total,
+            dupes_skipped=dupes_total,
+            blank_skipped=blank_total,
         )
 
     await _send_digests(run_started_at)

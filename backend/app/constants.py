@@ -72,6 +72,13 @@ LINKEDIN_DETAIL_CAP = 15
 
 # Naukri full-JD pages per run (shares the hourly budget with ~9 search pages)
 NAUKRI_DETAIL_CAP = 6
+# jobapi/v3/search `days` param — only listings posted within this window
+NAUKRI_POSTING_DAYS = 3
+# Passed as jobapi `experience=min,max` from preferences.experience_years (resume)
+NAUKRI_EXP_SEARCH_BELOW = 2
+NAUKRI_EXP_SEARCH_ABOVE = 5
+# Camoufox page opens per Naukri run (search + detail); stay under hourly cap
+NAUKRI_MAX_PAGE_REQUESTS_PER_RUN = 12
 
 # Hard ceiling per source scrape — never hang forever; next run continues via rotation
 SCRAPE_RUN_TIMEOUT_SECONDS = 2700

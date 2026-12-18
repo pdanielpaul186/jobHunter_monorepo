@@ -3,9 +3,10 @@ from typing import Optional, List, Dict, Any
 from uuid import UUID
 from enum import Enum
 
-from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator, model_validator
 
 from app import constants as C
+from app.utils.naukri_url import absolute_naukri_url
 from app.utils.time import ensure_aware_utc
 
 
@@ -161,6 +162,14 @@ class JobResponse(JobBase):
     id: UUID
     fetched_at: datetime
     embedding: Optional[List[float]] = None
+
+    @model_validator(mode="after")
+    def _fix_naukri_job_url(self):
+        if self.source == "naukri" and self.job_url:
+            fixed = absolute_naukri_url(self.job_url)
+            if fixed and fixed != self.job_url:
+                self.job_url = fixed
+        return self
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -1,0 +1,8 @@
+# Paths excluded from `git archive` (release zip)
+.env export-ignore
+.env.* export-ignore
+issues export-ignore
+logs export-ignore
+.cursor export-ignore
+**/*.disabled export-ignore
+agent-transcripts export-ignore

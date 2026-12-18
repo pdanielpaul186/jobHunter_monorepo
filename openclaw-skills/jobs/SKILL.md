@@ -33,8 +33,8 @@ Reply "prep <title>" for interview plan.
 Reply with scores so the human can spot false rejects.
 
 ### Trigger scrape
-"scrape now" / "scrape linkedin" / "scrape naukri" →
-`POST {api_base}/jobs/scrape/trigger` (or `?source=linkedin|naukri`).
+"scrape now" / "run job scrape" →
+`POST {api_base}/jobs/scrape/trigger` (LinkedIn then Naukri). Optional `?source=linkedin|naukri` for one source only.
 Reply "Started in background — digest email follows on completion." Never block waiting.
 
 ### Pipeline health

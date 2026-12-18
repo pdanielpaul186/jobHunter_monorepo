@@ -1,0 +1,22 @@
+# Run before merging into release (and on dev pushes for early signal).
+name: CI
+
+on:
+  pull_request:
+    branches: [release]
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: read
+      actions: write

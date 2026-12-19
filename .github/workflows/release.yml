@@ -1,7 +1,4 @@
-# Create a GitHub Release (with source zip) on every push to the release branch.
-# Build must pass before a release is published — broken code never ships.
-#
-# Branch protection (recommended): Settings → Branches → release → require status check "build".
+# Create a GitHub Release (source zip + GHCR images) on every push to the release branch.
 name: Release
 
 on:
@@ -20,17 +17,15 @@ jobs:
       contents: read
       actions: write
 
-  release:
+  meta:
     needs: build
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      name: ${{ steps.meta.outputs.name }}
+      zip: ${{ steps.meta.outputs.zip }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
+      - uses: actions/checkout@v4
       - name: Resolve version tag
         id: meta
         run: |
@@ -42,16 +37,58 @@ jobs:
           echo "name=${NAME}" >> "$GITHUB_OUTPUT"
           echo "zip=${ZIP}" >> "$GITHUB_OUTPUT"
 
+  publish-images:
+    needs: meta
+    uses: ./.github/workflows/publish-ghcr.yml
+    with:
+      image_tag: ${{ needs.meta.outputs.tag }}
+      push_latest: true
+    permissions:
+      contents: read
+      packages: write
+
+  release:
+    needs: meta
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Build source archive
         run: |
-          git archive --format=zip --output="${{ steps.meta.outputs.zip }}" HEAD
+          ZIP="${{ needs.meta.outputs.zip }}"
+          git archive --format=zip --output="$ZIP" HEAD
+          missing=0
+          for path in .env.example docker-compose.yml run.sh run.command run.ps1 Dockerfile init-pgvector.sql; do
+            if ! unzip -Z1 "$ZIP" | grep -qx "$path"; then
+              echo "Release zip missing required path: $path"
+              missing=1
+            fi
+          done
+          test "$missing" -eq 0
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: ${{ steps.meta.outputs.name }}
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: ${{ needs.meta.outputs.name }}
           generate_release_notes: true
-          files: ${{ steps.meta.outputs.zip }}
+          append_body: true
+          body: |
+            ## Run with pre-built Docker images (GHCR)
+
+            1. Unzip this release and `cd` into the folder.
+            2. Copy `.env.example` to `.env` (or use `run.sh` / `run.ps1`).
+            3. Set in `.env`: `JOBHUNTER_IMAGE_TAG=${{ needs.meta.outputs.tag }}` (or `latest`).
+            4. `docker compose pull backend worker frontend && docker compose up -d`
+
+            Packages: [ghcr.io/pdanielpaul186/jobhunter-monorepo/backend](https://github.com/pdanielpaul186/jobHunter_monorepo/pkgs/container/jobhunter-monorepo%2Fbackend) and [frontend](https://github.com/pdanielpaul186/jobHunter_monorepo/pkgs/container/jobhunter-monorepo%2Ffrontend).
+
+            **Build from source instead:** leave `JOBHUNTER_IMAGE_TAG` unset or use `JOBHUNTER_IMAGE_TAG=local`, then `docker compose up -d --build`.
+          files: ${{ needs.meta.outputs.zip }}
           draft: false
           prerelease: false

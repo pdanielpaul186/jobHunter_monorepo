@@ -221,7 +221,34 @@ Per-user scrape schedule is set in UI: **Settings → Scrape schedule** (`enable
 | Workflow | When | What |
 |----------|------|------|
 | [CI](.github/workflows/ci.yml) | Pull requests **into `release`**, pushes to `dev` | Frontend production build, backend pytest smoke + import check, landing snapshot validation, Docker image build (CI args) |
-| [Release](.github/workflows/release.yml) | Push to `release` | Same [Build](.github/workflows/build.yml) gate, then tags and uploads a GitHub Release zip |
+| [Release](.github/workflows/release.yml) | Push to `release` | Build gate, source zip, and [GHCR](https://github.com/pdanielpaul186?tab=packages) Docker images |
+| [Publish GHCR](.github/workflows/publish-ghcr.yml) | Called from Release | `backend` + `frontend` images to `ghcr.io/pdanielpaul186/jobhunter-monorepo/` |
+
+## Pre-built Docker images (GHCR)
+
+Each **release** publishes application images to GitHub Container Registry so you can run locally **without building** backend/frontend (Postgres, Redis, Ollama still pull as today).
+
+| Image | Use |
+|-------|-----|
+| `ghcr.io/pdanielpaul186/jobhunter-monorepo/backend` | `backend` + `worker` services |
+| `ghcr.io/pdanielpaul186/jobhunter-monorepo/frontend` | `frontend` (nginx UI) |
+
+**Quick start from a release zip:**
+
+```bash
+cp .env.example .env
+# Edit secrets, then set the tag from the GitHub release page:
+echo 'JOBHUNTER_IMAGE_TAG=latest' >> .env   # or v0.1.0.42
+
+docker compose pull backend worker frontend
+docker compose up -d
+```
+
+Or use `./run.sh` / `run.ps1` — they detect `JOBHUNTER_IMAGE_TAG` in `.env` and pull instead of `--build`.
+
+**Developers:** leave `JOBHUNTER_IMAGE_TAG` unset (compose uses tag `local` and `docker compose up --build` as before).
+
+Public repo → images are public; `docker pull` needs no login. Private forks require `docker login ghcr.io` with a PAT that has `read:packages`.
 
 **Branch protection on `release` (recommended):**
 

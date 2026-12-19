@@ -15,11 +15,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate release archive contents
+        run: |
+          missing=0
+          for path in .env.example docker-compose.yml run.sh run.command run.ps1 Dockerfile init-pgvector.sql; do
+            if ! git archive HEAD | tar -t | grep -qx "$path"; then
+              echo "Release archive missing required path: $path"
+              missing=1
+            fi
+          done
+          test "$missing" -eq 0
+
       - name: Validate landing site assets
         run: |
           test -f landing/index.html
           test -f landing/css/site.css
           test -f landing/js/releases.js
+          test -f landing/js/theme.js
+          node --check landing/js/theme.js
+          node --check landing/js/releases.js
           python -c "
           import json
           from pathlib import Path

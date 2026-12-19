@@ -5,9 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Job Hunter — local-first autonomous job search. AI ranks listings against your preferences so you review matches instead of hunting job platforms manually."
+      content="JobHunter — local-first autonomous job search. AI ranks listings on your machine so you review matches, not job platform tabs."
     />
-    <title>Job Hunter — AI-ranked job search, on your machine</title>
+    <title>JobHunter — Local-first AI job search</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("jh_lp_theme");
+          if (t === "dark") {
+            document.documentElement.classList.add("dark");
+            document.documentElement.style.colorScheme = "dark";
+          }
+        } catch (e) {
+          /* storage blocked */
+        }
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -15,258 +28,214 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/site.css" />
+    <script src="js/theme.js"></script>
   </head>
   <body>
-    <header class="site-header">
-      <div class="site-header__inner">
-        <div class="logo-mark" aria-hidden="true">JH</div>
-        <span class="logo-text">Job Hunter</span>
-        <nav class="site-nav" aria-label="Page sections">
+    <header class="navbar">
+      <div class="navbar__inner">
+        <a class="brand" href="#top">
+          <span class="brand__mark" aria-hidden="true">JH</span>
+          <span class="brand__text">JobHunter</span>
+        </a>
+        <nav class="navbar__links" aria-label="Sections">
+          <a href="#features">Features</a>
           <a href="#how-it-works">How it works</a>
-          <a href="#ranking">AI ranking</a>
-          <a href="#releases">Downloads</a>
         </nav>
+        <div class="navbar__actions">
+          <button type="button" class="btn btn--ghost btn--sm" id="theme-toggle" aria-pressed="false">
+            Dark
+          </button>
+        </div>
       </div>
     </header>
 
-    <main class="page">
-      <div class="stack">
-        <section class="hero" aria-labelledby="hero-title">
-          <div class="pills">
-            <span class="pill pill--active">Local-first</span>
-            <span class="pill">Your job platforms</span>
-            <span class="pill">Open source</span>
-          </div>
-          <h1 id="hero-title">Job Hunter</h1>
-          <p class="lead">
-            An autonomous job search and tracking system that finds listings for you, ranks each one with AI
-            against your skills and preferences, and surfaces only what is worth your time — so you stop
-            manually hunting across job platforms.
+    <main id="top">
+      <section class="hero">
+        <div class="hero__bg" aria-hidden="true"></div>
+        <div class="hero__inner">
+          <p class="announce">
+            <span class="announce__dot" aria-hidden="true"></span>
+            Local-first · Runs on your machine with Docker
           </p>
-        </section>
-
-        <section class="stats" aria-label="Highlights">
-          <article class="stat stat--success">
-            <div class="stat__label">Your time back</div>
-            <div class="stat__value">Hours / week</div>
-          </article>
-          <article class="stat stat--info">
-            <div class="stat__label">Match score</div>
-            <div class="stat__value">0–100</div>
-          </article>
-          <article class="stat">
-            <div class="stat__label">Sources</div>
-            <div class="stat__value">Job platforms</div>
-          </article>
-        </section>
-
-        <section aria-labelledby="compare-title">
-          <h2 id="compare-title">Stop searching. Start reviewing.</h2>
-          <p class="muted">
-            Most job hunts burn time on repetition: reopening the same sites, retyping filters, and mentally
-            ranking dozens of postings. Job Hunter runs that loop on a schedule and hands you a sorted
-            shortlist.
+          <h1 class="hero__title">
+            Stop scrolling job boards.<br />
+            <span class="text-gradient">Start reviewing ranked matches.</span>
+          </h1>
+          <p class="hero__sub">
+            JobHunter fetches listings from job platforms on your schedule, scores each role with AI against
+            your skills and preferences, and tracks applications in one private workspace.
           </p>
-          <div class="grid-2" style="margin-top: 1rem">
-            <article class="card card--soft">
-              <div class="card__head"><span>Without automation</span><span>Manual</span></div>
-              <div class="card__body">
-                <ol class="steps">
-                  <li><strong>1.</strong> Open multiple job platforms in browser tabs</li>
-                  <li><strong>2.</strong> Type filters and scroll through pages</li>
-                  <li><strong>3.</strong> Open each listing, read the description, guess fit</li>
-                  <li><strong>4.</strong> Copy links into a spreadsheet</li>
-                  <li><strong>5.</strong> Repeat on a schedule before listings go stale</li>
-                </ol>
-              </div>
-            </article>
-            <article class="card">
-              <div class="card__head">
-                <span>With Job Hunter</span>
-                <span class="pill pill--active">Automated</span>
-              </div>
-              <div class="card__body">
-                <ol class="steps">
-                  <li style="color: var(--jh-ink)"><strong>1.</strong> Set title, locations, and score threshold once</li>
-                  <li style="color: var(--jh-ink)"><strong>2.</strong> Worker fetches from platforms on your schedule</li>
-                  <li style="color: var(--jh-ink)"><strong>3.</strong> AI extracts skills and scores every listing</li>
-                  <li style="color: var(--jh-ink)"><strong>4.</strong> Dashboard shows ranked matches above your bar</li>
-                  <li style="color: var(--jh-ink)"><strong>5.</strong> Email digest for listings that clear your threshold</li>
-                </ol>
-              </div>
-            </article>
-          </div>
-        </section>
-
-        <hr class="divider" />
-
-        <section id="how-it-works" aria-labelledby="how-title">
-          <h2 id="how-title">How it works</h2>
-          <div class="pipeline" style="margin-top: 0.75rem">
-            <div class="pipeline__step">
-              <div class="pipeline__num">1</div>
-              <h3>Fetch</h3>
-              <p class="small muted">
-                Aggregates public listings from supported job platforms you configure — runs locally.
-              </p>
-            </div>
-            <div class="pipeline__step">
-              <div class="pipeline__num">2</div>
-              <h3>Extract</h3>
-              <p class="small muted">LLM pulls skills from job descriptions and your resume.</p>
-            </div>
-            <div class="pipeline__step">
-              <div class="pipeline__num">3</div>
-              <h3>Embed</h3>
-              <p class="small muted">Semantic vectors compare your profile to each role.</p>
-            </div>
-            <div class="pipeline__step">
-              <div class="pipeline__num">4</div>
-              <h3>Score</h3>
-              <p class="small muted">Blended AI score: 60% embedding similarity + 40% skill coverage.</p>
-            </div>
-            <div class="pipeline__step">
-              <div class="pipeline__num">5</div>
-              <h3>Rank</h3>
-              <p class="small muted">Listings ordered by match score; your threshold filters noise.</p>
-            </div>
-          </div>
-        </section>
-
-        <section id="ranking" aria-labelledby="rank-title">
-          <h2 id="rank-title">AI ranking tuned to you</h2>
-          <p class="muted">
-            Every job gets a personal 0–100 match score. The dashboard and review queue sort by that score so the
-            strongest fits rise to the top. Your score threshold (default 70%) hides listings below your bar.
-          </p>
-          <div class="rank-layout" style="margin-top: 1rem">
-            <div>
-              <h3>Example match scores (illustrative)</h3>
-              <p class="xsmall">
-                Role title (category) · Match score 0–100% · Amber line: your threshold at 70%
-              </p>
-              <div id="match-chart" class="chart-wrap"></div>
-              <p class="xsmall" style="margin-top: 0.5rem; font-style: italic">
-                Job Hunter scoring pipeline (embedding + LLM coverage) · sample data only
-              </p>
-            </div>
-            <div>
-              <h3>Your preferences</h3>
-              <p class="small muted">Set once in Settings; every fetch and rescore respects them.</p>
-              <table class="table" style="margin-top: 0.5rem">
-                <thead>
-                  <tr>
-                    <th scope="col">Preference</th>
-                    <th scope="col">Effect</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>Score threshold</td>
-                    <td>Only surface jobs at or above your minimum match %</td>
-                  </tr>
-                  <tr>
-                    <td>Locations</td>
-                    <td>Filter by cities or regions you care about</td>
-                  </tr>
-                  <tr>
-                    <td>Current title</td>
-                    <td>Aligns role expectations with your profile</td>
-                  </tr>
-                  <tr>
-                    <td>Scrape schedule</td>
-                    <td>Automatic runs at your local times (e.g. morning &amp; evening)</td>
-                  </tr>
-                  <tr>
-                    <td>Skills &amp; resume</td>
-                    <td>Tags and embeddings drive the AI match calculation</td>
-                  </tr>
-                </tbody>
-              </table>
-              <div class="callout">
-                Jobs that clear your threshold can trigger an email digest — review the best matches without
-                opening job platforms.
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <hr class="divider" />
-
-        <section aria-labelledby="more-title">
-          <h2 id="more-title">More than a ranked list</h2>
-          <p class="muted">
-            After AI ranking picks your targets, Job Hunter helps you act on them in one workspace.
-          </p>
-          <div class="features" style="margin-top: 0.75rem">
-            <details class="feature" open>
-              <summary>Application tracking</summary>
-              <p>
-                Kanban from discovered → applied → interview → offered or rejected. Drag cards, filter, and see
-                timelines per application.
-              </p>
-            </details>
-            <details class="feature" open>
-              <summary>Tailored resumes</summary>
-              <p>
-                Upload your resume, confirm extracted skills, and generate PDF/DOCX versions emphasized for a
-                specific job.
-              </p>
-            </details>
-            <details class="feature">
-              <summary>Interview prep</summary>
-              <p>Gap analysis against the description, learning resources, and a weekly study plan per role.</p>
-            </details>
-            <details class="feature">
-              <summary>Pipeline health</summary>
-              <p>
-                Monitor fetch runs, rate limits, and triggers — Docker on your machine, with optional cloud LLM
-                fallback.
-              </p>
-            </details>
-          </div>
-        </section>
-
-        <section id="releases" class="releases" aria-labelledby="releases-title">
-          <h2 id="releases-title">Download from GitHub Releases</h2>
-          <p class="small muted">
-            Grab a packaged build or source archive. New versions are published on
-            <a href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases" rel="noopener"
-              >GitHub Releases</a
-            >.
-            <span id="releases-source-note"></span>
-          </p>
-          <div id="releases-list" style="margin-top: 1rem">
-            <p class="release-loading">Loading releases…</p>
-          </div>
-        </section>
-
-        <section class="cta" aria-labelledby="cta-title">
-          <div style="flex: 1; min-width: 12rem">
-            <h2 id="cta-title">Run it on your machine</h2>
-            <p>
-              Docker Compose: web UI on port 8080, API on 8000, Postgres + pgvector, and local models for private
-              AI scoring.
-            </p>
-          </div>
-          <div style="display: flex; flex-wrap: wrap; gap: 0.5rem">
-            <a class="btn btn--on-accent" href="#releases">Get a release</a>
+          <div class="hero__ctas">
             <a
-              class="btn btn--ghost"
-              href="https://github.com/pdanielpaul186/jobHunter_monorepo"
-              rel="noopener"
-              >View repository</a
+              class="btn btn--primary btn--lg"
+              data-jh-release-link
+              href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest"
+              rel="noopener noreferrer"
             >
+              Start tracking free
+            </a>
+            <a class="btn btn--secondary btn--lg" href="#how-it-works">See how it works</a>
           </div>
-        </section>
 
-        <p class="site-footer">
-          Job Hunter — local-first autonomous job search, AI ranking, and application tracking · MIT
-        </p>
-      </div>
+          <div class="preview" aria-label="Product preview: application pipeline">
+            <div class="preview__chrome">
+              <span></span><span></span><span></span>
+            </div>
+            <div class="preview__body">
+              <p class="preview__label">Application pipeline</p>
+              <div class="kanban">
+                <div class="kanban__col">
+                  <h3 class="kanban__title">Applied</h3>
+                  <div class="kanban__card">Platform Engineer · 87% match</div>
+                  <div class="kanban__card">Backend Lead · 82% match</div>
+                </div>
+                <div class="kanban__col">
+                  <h3 class="kanban__title">Interviewing</h3>
+                  <div class="kanban__card kanban__card--active">SaaS Startup · Technical round</div>
+                </div>
+                <div class="kanban__col">
+                  <h3 class="kanban__title kanban__title--success">Offers</h3>
+                  <div class="kanban__card kanban__card--offer">FinTech Co · Accepted</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="metrics" aria-label="Product highlights">
+        <div class="metrics__inner">
+          <article>
+            <p class="metrics__value">0–100</p>
+            <p class="metrics__label">AI match score per job</p>
+          </article>
+          <article>
+            <p class="metrics__value">100%</p>
+            <p class="metrics__label">Local-first · your data stays home</p>
+          </article>
+          <article>
+            <p class="metrics__value">Multi</p>
+            <p class="metrics__label">Job platform sources</p>
+          </article>
+          <article>
+            <p class="metrics__value">24/7</p>
+            <p class="metrics__label">Scheduled fetch on your timezone</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="section__head">
+          <h2>Built for serious job hunts</h2>
+          <p class="section__sub">Autonomous search, personal ranking, and a full tracking stack—without a cloud account.</p>
+        </div>
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-card__icon feature-card__icon--indigo" aria-hidden="true">⌁</div>
+            <h3>Autonomous discovery</h3>
+            <p>
+              Configure job platforms and scrape times once. A background worker collects listings while you
+              focus on preparing, not refreshing tabs.
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-card__icon feature-card__icon--emerald" aria-hidden="true">◎</div>
+            <h3>AI ranking for you</h3>
+            <p>
+              Embeddings plus skill coverage produce a 0–100 match score. Your threshold and locations filter
+              what lands on your dashboard.
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-card__icon feature-card__icon--violet" aria-hidden="true">▦</div>
+            <h3>Track · tailor · prep</h3>
+            <p>
+              Kanban application tracking, resume tailoring per role, and interview prep with gap analysis—all
+              in the same local app.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section id="how-it-works" class="section section--alt">
+        <div class="section__head">
+          <h2>How it works</h2>
+          <p class="section__sub">From download to your first ranked shortlist in three steps.</p>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <span class="step__num">1</span>
+            <div>
+              <h3>Download &amp; run locally</h3>
+              <p>
+                Grab the latest release, start the Docker Compose stack, and open the UI on your machine—no sign-up
+                or hosted account required.
+              </p>
+            </div>
+          </li>
+          <li class="step">
+            <span class="step__num">2</span>
+            <div>
+              <h3>Set preferences &amp; upload your resume</h3>
+              <p>
+                Define locations, score threshold, and schedule. Skills extracted from your resume power the match
+                calculation on every new listing.
+              </p>
+            </div>
+          </li>
+          <li class="step">
+            <span class="step__num">3</span>
+            <div>
+              <h3>Review ranked matches &amp; track progress</h3>
+              <p>
+                Work through AI-sorted jobs, move cards across your pipeline, and generate tailored materials when
+                you are ready to apply.
+              </p>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section class="final-cta" aria-labelledby="final-cta-title">
+        <div class="final-cta__inner">
+          <h2 id="final-cta-title">Ready to run JobHunter on your machine?</h2>
+          <p>MIT-licensed, open source, and built for private, local AI scoring.</p>
+          <a
+            class="btn btn--on-gradient btn--lg"
+            data-jh-release-link
+            href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest"
+            rel="noopener noreferrer"
+          >
+            Launch JobHunter
+          </a>
+        </div>
+      </section>
     </main>
 
-    <script src="js/chart.js" defer></script>
+    <footer class="footer">
+      <div class="footer__inner">
+        <a class="brand brand--sm" href="#top">
+          <span class="brand__mark" aria-hidden="true">JH</span>
+          <span class="brand__text">JobHunter</span>
+        </a>
+        <nav class="footer__links" aria-label="Footer">
+          <a href="#features">Features</a>
+          <a href="#how-it-works">How it works</a>
+          <a
+            data-jh-release-link
+            href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest"
+            rel="noopener noreferrer"
+            >Releases</a
+          >
+          <a href="https://github.com/pdanielpaul186/jobHunter_monorepo" rel="noopener noreferrer">GitHub</a>
+        </nav>
+        <p class="footer__copy">© <span id="year"></span> JobHunter · MIT</p>
+      </div>
+    </footer>
+
     <script src="js/releases.js" defer></script>
+    <script>
+      document.getElementById("year").textContent = new Date().getFullYear();
+    </script>
   </body>
 </html>

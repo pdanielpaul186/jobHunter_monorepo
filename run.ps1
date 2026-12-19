@@ -63,7 +63,22 @@ Write-Host ""
 Write-Host "Building images if needed and starting all services..." -ForegroundColor Yellow
 Write-Host "(First run: Docker image build + Ollama model download can take a while)"
 
-docker compose up -d --build
+$jhTag = $null
+if (Test-Path .env) {
+    foreach ($line in Get-Content .env) {
+        if ($line -match '^\s*JOBHUNTER_IMAGE_TAG\s*=\s*(.+)\s*$') {
+            $jhTag = $Matches[1].Trim().Trim('"').Trim("'")
+        }
+    }
+}
+if ($jhTag -and $jhTag -ne 'local') {
+    Write-Host "Using GHCR images (tag: $jhTag) — pulling backend, worker, frontend..." -ForegroundColor Yellow
+    docker compose pull backend worker frontend
+    docker compose up -d
+}
+else {
+    docker compose up -d --build
+}
 
 # --- 4. Wait for health -----------------------------------------------------
 Write-Host ""

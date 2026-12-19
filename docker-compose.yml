@@ -94,6 +94,7 @@ services:
       retries: 3
 
   worker:
+    image: ghcr.io/pdanielpaul186/jobhunter-monorepo/backend:${JOBHUNTER_IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: Dockerfile

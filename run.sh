@@ -58,7 +58,17 @@ echo -e "${YELLOW}Building images if needed and starting all services…${NC}"
 echo -e "${YELLOW}(First run: Docker image build + Ollama model download can take a while —)
 ${NC}"
 
-docker compose up -d --build
+jobhunter_tag=""
+if [ -f .env ]; then
+  jobhunter_tag=$(grep -E '^JOBHUNTER_IMAGE_TAG=' .env | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'" | xargs)
+fi
+if [ -n "$jobhunter_tag" ] && [ "$jobhunter_tag" != "local" ]; then
+  echo -e "${YELLOW}Using GHCR images (tag: ${jobhunter_tag}) — pulling backend, worker, frontend…${NC}"
+  docker compose pull backend worker frontend
+  docker compose up -d
+else
+  docker compose up -d --build
+fi
 
 # --- 4. Wait for health ----------------------------------------------------
 echo

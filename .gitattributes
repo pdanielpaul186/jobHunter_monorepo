@@ -1,6 +1,5 @@
-# Paths excluded from `git archive` (release zip)
-.env export-ignore
-.env.* export-ignore
+# Paths excluded from `git archive` (release zip).
+# Do not add `.env` or `.env.*` here — both match `.env.example`. Real `.env` files are not tracked.
 issues export-ignore
 logs export-ignore
 .cursor export-ignore

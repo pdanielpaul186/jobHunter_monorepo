@@ -8,8 +8,8 @@ Marketing site derived from the Job Hunter product overview. Copy uses generic *
 |------|---------|
 | `index.html` | Page structure and content |
 | `css/site.css` | Layout and theme (aligned with the app’s `--jh-*` tokens) |
-| `js/chart.js` | Illustrative match-score bar chart |
-| `js/releases.js` | Loads [GitHub Releases](https://github.com/pdanielpaul186/jobHunter_monorepo/releases) via the public API, with `data/releases.snapshot.json` as fallback. Source ZIP links use `github.com/.../archive/refs/tags/<tag>.zip` (browser-friendly). |
+| `js/theme.js` | Light/dark mode toggle (`localStorage` key `jh_lp_theme`) |
+| `js/releases.js` | Points all `[data-jh-release-link]` anchors to the latest [GitHub release page](https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest) (API + snapshot fallback) |
 | `data/releases.snapshot.json` | Bundled release metadata when the API is unavailable |
 
 ## Preview locally
@@ -21,7 +21,7 @@ cd landing
 python3 -m http.server 8765
 ```
 
-Open [http://localhost:8765](http://localhost:8765). The releases section needs either network access to `api.github.com` or the bundled snapshot (served over HTTP, not `file://`).
+Open [http://localhost:8765](http://localhost:8765). Download buttons need either network access to `api.github.com` or the bundled snapshot (served over HTTP, not `file://`).
 
 ## Updating the release snapshot
 

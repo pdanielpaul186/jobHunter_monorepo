@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Install JobHunter locally with Docker — step-by-step guide." />
+    <title>Installation — JobHunter</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("jh_lp_theme");
+          if (t === "dark") {
+            document.documentElement.classList.add("dark");
+            document.documentElement.style.colorScheme = "dark";
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="css/site.css" />
+    <link rel="stylesheet" href="css/docs.css" />
+    <script src="js/theme.js"></script>
+  </head>
+  <body>
+    <header class="navbar docs-nav-tabs">
+      <div class="navbar__inner">
+        <a class="brand" href="index.html">
+          <span class="brand__mark" aria-hidden="true">JH</span>
+          <span class="brand__text">JobHunter</span>
+        </a>
+        <nav class="navbar__links" aria-label="Site sections">
+          <a href="index.html">Home</a>
+          <a href="installation.html" aria-current="page">Installation</a>
+          <a href="docs.html">Docs</a>
+        </nav>
+        <div class="navbar__actions">
+          <button type="button" class="btn btn--ghost btn--sm" id="theme-toggle" aria-pressed="false">Dark</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="docs-shell">
+      <aside class="docs-sidebar" aria-label="Installation sections">
+        <p class="docs-sidebar__title">Installation</p>
+        <nav>
+          <a href="#before-you-start">Before you start</a>
+          <a href="#get-the-code">Get the code</a>
+          <a href="#configure-env">Configure .env</a>
+          <a href="#start-stack">Start the stack</a>
+          <a href="#verify">Verify install</a>
+          <a href="#first-login">First login</a>
+          <a href="#initial-setup">Initial app setup</a>
+          <a href="#ghcr-path">GHCR install path</a>
+          <a href="#stop-update">Stop &amp; update</a>
+        </nav>
+      </aside>
+
+      <article class="docs-content">
+        <h1>Installation</h1>
+        <p class="docs-lead">
+          Run JobHunter on your machine with Docker Compose. This guide walks through download, configuration, startup,
+          and verification. Expected first-run time: 10–20 minutes (images + Ollama models).
+        </p>
+
+        <section id="before-you-start">
+          <h2>Before you start</h2>
+          <h3>Requirements</h3>
+          <table class="docs-table">
+            <thead><tr><th>Item</th><th>Minimum</th><th>Recommended</th></tr></thead>
+            <tbody>
+              <tr><td>OS</td><td>macOS 13+, Ubuntu 22.04+, Windows 11 + WSL2</td><td>Ubuntu 22.04 or macOS</td></tr>
+              <tr><td>Docker</td><td>Engine 24+ / Desktop 4.20+</td><td>Latest Docker Desktop</td></tr>
+              <tr><td>Compose</td><td><code>docker compose</code> v2</td><td>—</td></tr>
+              <tr><td>RAM</td><td>8 GB free</td><td>16 GB</td></tr>
+              <tr><td>Disk</td><td>20 GB free</td><td>40 GB</td></tr>
+            </tbody>
+          </table>
+          <h3>Ports that must be free</h3>
+          <p><code>5432</code> (Postgres), <code>6379</code> (Redis), <code>8000</code> (API), <code>8080</code> (UI), <code>11434</code> (Ollama).</p>
+          <pre class="docs-pre"><code># macOS / Linux — check ports
+docker --version && docker compose version
+lsof -i :5432 -i :6379 -i :8000 -i :8080 -i :11434</code></pre>
+          <p>Ensure Docker is running (Docker Desktop whale icon / <code>docker info</code> succeeds).</p>
+          <p>
+            <strong>Shared network or VPS:</strong> Compose publishes Postgres, Redis, and the API on your host interfaces
+            by default. Use only on a trusted machine, or restrict ports in <code>docker-compose.yml</code> / a firewall.
+          </p>
+        </section>
+
+        <section id="get-the-code">
+          <h2>Get the code</h2>
+          <p>Choose one:</p>
+          <h3>Option A — GitHub Release (recommended for end users)</h3>
+          <ol>
+            <li>Open <a data-jh-release-link href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest" rel="noopener noreferrer">GitHub Releases</a>.</li>
+            <li>Download the release zip (e.g. <code>jobhunter-v0.1.0.x.zip</code>).</li>
+            <li>Unzip and <code>cd</code> into the folder.</li>
+          </ol>
+          <h3>Option B — Git clone</h3>
+          <pre class="docs-pre"><code>git clone https://github.com/pdanielpaul186/jobHunter_monorepo.git
+cd jobHunter_monorepo</code></pre>
+          <p>For production-like installs, use the <code>release</code> branch or a release tag. Developers typically use <code>dev</code>.</p>
+        </section>
+
+        <section id="configure-env">
+          <h2>Configure environment</h2>
+          <ol class="docs-steps">
+            <li>
+              <h3>Create <code>.env</code></h3>
+              <pre class="docs-pre"><code>cp .env.example .env</code></pre>
+              <p>Or use <code>./run.sh</code> / <code>run.ps1</code>, which copies the template and generates secrets automatically.</p>
+            </li>
+            <li>
+              <h3>Set required secrets</h3>
+              <p>Edit <code>.env</code> and replace placeholder values:</p>
+              <table class="docs-table">
+                <thead><tr><th>Variable</th><th>Action</th></tr></thead>
+                <tbody>
+                  <tr><td><code>JWT_SECRET</code></td><td><code>openssl rand -hex 32</code></td></tr>
+                  <tr><td><code>CRON_SECRET</code></td><td><code>openssl rand -hex 32</code></td></tr>
+                  <tr><td><code>ADMIN_EMAIL</code></td><td>Your bootstrap admin email</td></tr>
+                  <tr><td><code>ADMIN_PASSWORD</code></td><td>Strong password (not the example default in production)</td></tr>
+                  <tr><td><code>REGISTRATION_MODE</code></td><td><code>open</code> for local single-user; <code>invite</code> for controlled signup</td></tr>
+                </tbody>
+              </table>
+            </li>
+            <li>
+              <h3>Confirm local defaults</h3>
+              <p>Usually leave as in <code>.env.example</code>:</p>
+              <ul>
+                <li><code>LLM_BACKEND=ollama</code></li>
+                <li><code>ENABLE_SCHEDULER=False</code> and <code>EXTERNAL_CRON_ENABLED=True</code> (worker handles schedules)</li>
+                <li><code>CORS_ORIGINS</code> includes <code>http://localhost:8080</code></li>
+              </ul>
+              <p>Docker Compose overrides <code>DATABASE_URL</code> and <code>OLLAMA_BASE_URL</code> for containers.</p>
+            </li>
+            <li>
+              <h3>Optional — pre-built images (GHCR)</h3>
+              <p>To skip building backend/frontend locally, add (use tag from the release page or <code>latest</code>):</p>
+              <pre class="docs-pre"><code>JOBHUNTER_IMAGE_TAG=latest</code></pre>
+              <p>See <a href="#ghcr-path">GHCR install path</a> below.</p>
+            </li>
+          </ol>
+        </section>
+
+        <section id="start-stack">
+          <h2>Start the stack</h2>
+          <h3>One-click (easiest)</h3>
+          <pre class="docs-pre"><code>./run.sh          # macOS / Linux
+./run.ps1         # Windows PowerShell
+# macOS: double-click run.command</code></pre>
+          <p>Script checks Docker, ensures <code>.env</code>, then runs Compose (pull or build based on <code>JOBHUNTER_IMAGE_TAG</code>).</p>
+
+          <h3>Manual</h3>
+          <p><strong>Build from source</strong> (no <code>JOBHUNTER_IMAGE_TAG</code>, or tag <code>local</code>):</p>
+          <pre class="docs-pre"><code>docker compose up -d --build</code></pre>
+          <p><strong>Pre-built GHCR images</strong> (<code>JOBHUNTER_IMAGE_TAG</code> set):</p>
+          <pre class="docs-pre"><code>docker compose pull backend worker frontend
+docker compose up -d</code></pre>
+          <p>Watch startup logs:</p>
+          <pre class="docs-pre"><code>docker compose logs -f backend</code></pre>
+          <p>Look for: database init → <code>Application startup complete</code> → scraper pools started.</p>
+        </section>
+
+        <section id="verify">
+          <h2>Verify installation</h2>
+          <ol class="docs-steps">
+            <li>
+              <h3>Containers running</h3>
+              <pre class="docs-pre"><code>docker compose ps</code></pre>
+              <p>Expect <code>postgres</code>, <code>redis</code>, <code>ollama</code>, <code>backend</code>, <code>worker</code>, <code>frontend</code> up. <code>ollama-init</code> may exit after pulling models.</p>
+            </li>
+            <li>
+              <h3>API health</h3>
+              <pre class="docs-pre"><code>curl -s http://127.0.0.1:8000/api/v1/health</code></pre>
+              <p>Healthy response includes <code>"status":"healthy"</code>, database healthy, and Ollama reachable when using local models.</p>
+            </li>
+            <li>
+              <h3>Web UI</h3>
+              <p>Open <a href="http://localhost:8080">http://localhost:8080</a> — nginx serves the Angular app and proxies <code>/api</code> to the backend.</p>
+            </li>
+            <li>
+              <h3>Ollama models</h3>
+              <pre class="docs-pre"><code>docker exec jobhunter-ollama ollama list</code></pre>
+              <p>Should include <code>nomic-embed-text</code>, <code>phi3:mini</code>, <code>llama3.2:3b</code> after init. Interview prep may pull <code>qwen2.5:7b</code> on first use.</p>
+              <p>If missing, pull manually:</p>
+              <pre class="docs-pre"><code>docker exec jobhunter-ollama ollama pull nomic-embed-text
+docker exec jobhunter-ollama ollama pull phi3:mini
+docker exec jobhunter-ollama ollama pull llama3.2:3b</code></pre>
+            </li>
+          </ol>
+        </section>
+
+        <section id="first-login">
+          <h2>First login</h2>
+          <ol>
+            <li>Go to <code>http://localhost:8080/login</code>.</li>
+            <li>Sign in with <code>ADMIN_EMAIL</code> / <code>ADMIN_PASSWORD</code> from <code>.env</code> (created once at backend startup).</li>
+            <li>With <code>REGISTRATION_MODE=open</code>, you can also <code>/signup</code> for additional users.</li>
+          </ol>
+          <div class="docs-card">
+            <strong>Troubleshooting login</strong>
+            <p>If registration is blocked, set <code>REGISTRATION_MODE=open</code> in <code>.env</code> and recreate the backend:</p>
+            <pre class="docs-pre"><code>docker compose up -d --force-recreate backend</code></pre>
+            <p>
+              Changing <code>ADMIN_PASSWORD</code> in <code>.env</code> does <em>not</em> reset an existing admin account.
+              Use the in-app password flow, create another user, or wipe data with <code>docker compose down -v</code> (destructive).
+            </p>
+          </div>
+        </section>
+
+        <section id="initial-setup">
+          <h2>Initial app setup</h2>
+          <p>After login, configure JobHunter for your job search:</p>
+          <ol>
+            <li><strong>Settings → Job preferences</strong> — score threshold, locations, current title.</li>
+            <li><strong>Settings → Scrape schedule</strong> — enable, times (e.g. <code>08:00,20:00</code>), timezone.</li>
+            <li><strong>Resume</strong> — upload PDF/DOCX; confirm extracted skills (used for matching).</li>
+            <li><strong>Processes</strong> (optional) — admin can trigger an initial fetch; otherwise wait for the worker (15 min tick) at your scheduled times.</li>
+            <li><strong>Dashboard / Review</strong> — ranked jobs appear after the first successful fetch and scoring run.</li>
+          </ol>
+          <p>Optional: configure <code>SMTP_*</code> in <code>.env</code> for email digests when jobs clear your threshold.</p>
+        </section>
+
+        <section id="ghcr-path">
+          <h2>GHCR install path (skip local build)</h2>
+          <p>Releases publish Docker images to GitHub Container Registry:</p>
+          <ul>
+            <li><code>ghcr.io/pdanielpaul186/jobhunter-monorepo/backend</code> — API + worker</li>
+            <li><code>ghcr.io/pdanielpaul186/jobhunter-monorepo/frontend</code> — UI</li>
+          </ul>
+          <ol>
+            <li>Install only needs the release zip (compose, <code>.env.example</code>, <code>init-pgvector.sql</code>, launchers) — not full source build.</li>
+            <li>Set <code>JOBHUNTER_IMAGE_TAG</code> in <code>.env</code> to the release tag or <code>latest</code>.</li>
+            <li><code>docker compose pull backend worker frontend && docker compose up -d</code></li>
+          </ol>
+          <p>
+            If GHCR packages are public, <code>docker compose pull</code> works without signing in. For private packages,
+            run <code>docker login ghcr.io</code> with a GitHub PAT that has <code>read:packages</code>. See release notes
+            and <a href="docs.html#updates">Docs → Updates</a>.
+          </p>
+        </section>
+
+        <section id="stop-update">
+          <h2>Stop, reset, and update</h2>
+          <h3>Stop (keep data)</h3>
+          <pre class="docs-pre"><code>docker compose down</code></pre>
+          <h3>Wipe all local data</h3>
+          <pre class="docs-pre"><code>docker compose down -v</code></pre>
+          <p>Removes Postgres jobs, users, Ollama models cache, and Redis data.</p>
+          <h3>Update app version</h3>
+          <pre class="docs-pre"><code># Bump JOBHUNTER_IMAGE_TAG in .env, then:
+docker compose pull backend worker frontend
+docker compose up -d --no-build backend worker frontend
+
+# Or from source:
+git pull
+docker compose up -d --build</code></pre>
+        </section>
+
+        <p style="margin-top: 2rem">
+          <a href="docs.html">Full documentation</a> ·
+          <a data-jh-release-link href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest" rel="noopener noreferrer">Download release</a>
+        </p>
+      </article>
+    </div>
+
+    <footer class="footer">
+      <div class="footer__inner">
+        <a class="brand brand--sm" href="index.html">
+          <span class="brand__mark" aria-hidden="true">JH</span>
+          <span class="brand__text">JobHunter</span>
+        </a>
+        <nav class="footer__links" aria-label="Footer">
+          <a href="index.html">Home</a>
+          <a href="installation.html">Installation</a>
+          <a href="docs.html">Docs</a>
+          <a data-jh-release-link href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/pdanielpaul186/jobHunter_monorepo" rel="noopener noreferrer">GitHub</a>
+        </nav>
+        <p class="footer__copy">© <span id="year"></span> JobHunter · MIT</p>
+      </div>
+    </footer>
+
+    <script src="js/releases.js" defer></script>
+    <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
+  </body>
+</html>

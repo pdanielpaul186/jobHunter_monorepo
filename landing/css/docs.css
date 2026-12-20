@@ -1,0 +1,223 @@
+/* Documentation layout — used on docs.html */
+.docs-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+.docs-sidebar {
+  position: sticky;
+  top: 4.5rem;
+  font-size: 0.85rem;
+}
+
+.docs-sidebar nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.docs-sidebar a {
+  text-decoration: none;
+  color: var(--text-muted);
+  padding: 0.35rem 0.5rem;
+  border-radius: 8px;
+}
+
+.docs-sidebar a:hover {
+  color: var(--primary);
+  background: var(--indigo-soft);
+}
+
+.docs-sidebar__title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-subtle);
+  margin: 0 0 0.5rem;
+}
+
+.docs-content h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.85rem;
+  letter-spacing: -0.02em;
+}
+
+.docs-lead {
+  color: var(--text-muted);
+  font-size: 1.05rem;
+  margin: 0 0 2rem;
+  max-width: 42rem;
+}
+
+.docs-content h2 {
+  margin: 2.25rem 0 0.75rem;
+  padding-top: 0.5rem;
+  font-size: 1.25rem;
+  scroll-margin-top: 5rem;
+}
+
+.docs-content h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.docs-content p,
+.docs-content li {
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+.docs-content ul,
+.docs-content ol {
+  padding-left: 1.25rem;
+}
+
+.docs-content li {
+  margin-bottom: 0.35rem;
+}
+
+.docs-card {
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  margin: 1rem 0;
+}
+
+.docs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  margin: 1rem 0;
+}
+
+.docs-table th,
+.docs-table td {
+  text-align: left;
+  padding: 0.55rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.docs-table th {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-subtle);
+}
+
+.docs-table code,
+.docs-content code {
+  font-size: 0.82em;
+  background: color-mix(in srgb, var(--border) 45%, transparent);
+  padding: 0.12rem 0.35rem;
+  border-radius: 6px;
+}
+
+.docs-pre {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  margin: 0.75rem 0;
+}
+
+.docs-pre code {
+  background: none;
+  padding: 0;
+}
+
+.docs-diagram {
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.docs-repo-links {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1rem;
+}
+
+.docs-repo-links a {
+  display: block;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-decoration: none;
+  background: var(--surface);
+}
+
+.docs-repo-links a:hover {
+  border-color: var(--primary);
+}
+
+.docs-repo-links strong {
+  display: block;
+  color: var(--text);
+  margin-bottom: 0.15rem;
+}
+
+.docs-repo-links span {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.docs-content ol.docs-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  counter-reset: install-step;
+}
+
+.docs-steps > li {
+  counter-increment: install-step;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  padding: 1.15rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.docs-steps > li h3::before {
+  content: "Step " counter(install-step) " · ";
+  color: var(--primary);
+  font-weight: 800;
+}
+
+.docs-steps > li h3 {
+  margin-top: 0;
+}
+
+.docs-nav-tabs .navbar__links a[aria-current="page"] {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .docs-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .docs-sidebar {
+    position: static;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 1rem;
+  }
+
+  .docs-sidebar nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}

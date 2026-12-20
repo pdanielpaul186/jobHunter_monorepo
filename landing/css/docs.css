@@ -200,7 +200,7 @@
   margin-top: 0;
 }
 
-.docs-nav-tabs .navbar__links a[aria-current="page"] {
+.docs-nav-tabs a[aria-current="page"] {
   color: var(--primary);
   font-weight: 600;
 }

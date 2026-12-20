@@ -37,11 +37,16 @@ function isSafeReleaseTag(tag) {
   return typeof tag === "string" && /^v[0-9A-Za-z._-]+$/.test(tag);
 }
 
+function isSafeDocPath(path) {
+  if (!path || path.includes("..") || path.startsWith("/")) return false;
+  return true;
+}
+
 function applyDocLinks(tag) {
   const ref = isSafeReleaseTag(tag) ? tag : DOC_REF_FALLBACK;
   document.querySelectorAll("[data-jh-doc-path]").forEach((el) => {
-    const path = el.getAttribute("data-jh-doc-path");
-    if (!path || path.includes("..")) return;
+    const path = (el.getAttribute("data-jh-doc-path") || "").trim();
+    if (!isSafeDocPath(path)) return;
     el.setAttribute("href", `${REPO_BLOB_BASE}/${ref}/${path}`);
   });
 }

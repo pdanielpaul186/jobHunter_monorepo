@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="JobHunter documentation — local Docker setup, architecture, configuration, and updates." />
+    <title>Documentation — JobHunter</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("jh_lp_theme");
+          if (t === "dark") {
+            document.documentElement.classList.add("dark");
+            document.documentElement.style.colorScheme = "dark";
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="css/site.css" />
+    <link rel="stylesheet" href="css/docs.css" />
+    <script src="js/theme.js"></script>
+  </head>
+  <body>
+    <header class="navbar docs-nav-tabs">
+      <div class="navbar__inner">
+        <a class="brand" href="index.html">
+          <span class="brand__mark" aria-hidden="true">JH</span>
+          <span class="brand__text">JobHunter</span>
+        </a>
+        <nav class="navbar__links" aria-label="Site sections">
+          <a href="index.html">Home</a>
+          <a href="installation.html">Installation</a>
+          <a href="docs.html" aria-current="page">Docs</a>
+        </nav>
+        <div class="navbar__actions">
+          <button type="button" class="btn btn--ghost btn--sm" id="theme-toggle" aria-pressed="false">Dark</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="docs-shell">
+      <aside class="docs-sidebar" aria-label="Documentation sections">
+        <p class="docs-sidebar__title">On this page</p>
+        <nav>
+          <a href="#overview">Overview</a>
+          <a href="installation.html">Installation (full guide)</a>
+          <a href="#quick-start">Quick start</a>
+          <a href="#docker">Docker services</a>
+          <a href="#architecture">Architecture</a>
+          <a href="#pipeline">Job pipeline</a>
+          <a href="#configuration">Configuration</a>
+          <a href="#app-guide">Using the app</a>
+          <a href="#api">API</a>
+          <a href="#updates">Updates (GHCR)</a>
+          <a href="#troubleshooting">Troubleshooting</a>
+          <a href="#repo-docs">Full repo docs</a>
+        </nav>
+      </aside>
+
+      <article class="docs-content">
+        <h1>JobHunter documentation</h1>
+        <p class="docs-lead">
+          Local-first job search and tracking: autonomous fetching from job platforms, AI match scores,
+          Kanban applications, resume tailoring, and interview prep — all on your machine via Docker.
+        </p>
+
+        <section id="overview">
+          <h2>Overview</h2>
+          <p>
+            JobHunter is an open-source monorepo: <strong>Angular</strong> UI, <strong>FastAPI</strong> API,
+            <strong>Postgres + pgvector</strong>, a background <strong>worker</strong>, and local
+            <strong>Ollama</strong> models (optional <strong>Groq</strong> fallback). There is no required cloud
+            account; you run everything with Docker Compose on your laptop or home server.
+          </p>
+          <ul>
+            <li><strong>Per-user data</strong> — jobs, scores, applications, and preferences are scoped to the logged-in user.</li>
+            <li><strong>Match score 0–100</strong> — blend of embedding similarity (~60%) and skill coverage (~40%).</li>
+            <li><strong>Threshold</strong> — only jobs at or above your minimum score surface on the dashboard and in digests.</li>
+            <li><strong>Scheduling</strong> — per-user scrape times and timezone; worker checks every 15 minutes.</li>
+          </ul>
+          <div class="docs-card">
+            <strong>Default URLs (local Docker)</strong>
+            <ul>
+              <li>Web UI: <code>http://localhost:8080</code></li>
+              <li>API health: <code>http://localhost:8000/api/v1/health</code></li>
+              <li>Ollama: <code>http://localhost:11434</code></li>
+            </ul>
+          </div>
+        </section>
+
+        <section id="quick-start">
+          <h2>Quick start</h2>
+          <p>
+            Prerequisites, <code>.env</code>, GHCR vs local build, health checks, and first login are in
+            <a href="installation.html">Installation</a>. Minimal commands:
+          </p>
+          <pre class="docs-pre"><code>./run.sh          # or ./run.ps1 / run.command
+# then open http://localhost:8080/login</code></pre>
+        </section>
+
+        <section id="docker">
+          <h2>Docker services</h2>
+          <table class="docs-table">
+            <thead>
+              <tr><th>Service</th><th>Role</th><th>Port</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>postgres</code></td><td>Postgres 16 + pgvector</td><td>5432</td></tr>
+              <tr><td><code>redis</code></td><td>Cache / broker</td><td>6379</td></tr>
+              <tr><td><code>ollama</code></td><td>Local LLM + embeddings</td><td>11434</td></tr>
+              <tr><td><code>ollama-init</code></td><td>One-shot model pull</td><td>—</td></tr>
+              <tr><td><code>backend</code></td><td>FastAPI API</td><td>8000</td></tr>
+              <tr><td><code>worker</code></td><td>Scrape loop (15 min tick)</td><td>—</td></tr>
+              <tr><td><code>frontend</code></td><td>nginx + Angular SPA</td><td>8080→80</td></tr>
+            </tbody>
+          </table>
+          <p>
+            Data persists in Docker volumes <code>postgres_data</code>, <code>redis_data</code>,
+            <code>ollama_data</code>. Use <code>docker compose down</code> to stop; only
+            <code>docker compose down -v</code> wipes data.
+          </p>
+        </section>
+
+        <section id="architecture">
+          <h2>Architecture</h2>
+          <pre class="docs-pre docs-diagram"><code>Browser :8080 → frontend (nginx) → /api → backend :8000
+                                              ├─ postgres + pgvector
+                                              ├─ redis
+                                              ├─ ollama
+                                              └─ worker (same image as backend)</code></pre>
+          <h3>Tech stack</h3>
+          <table class="docs-table">
+            <thead><tr><th>Layer</th><th>Technologies</th></tr></thead>
+            <tbody>
+              <tr><td>Backend</td><td>FastAPI, SQLAlchemy 2, Pydantic v2, LangGraph pipeline</td></tr>
+              <tr><td>Frontend</td><td>Angular 18+, TypeScript, Tailwind</td></tr>
+              <tr><td>Models</td><td>Ollama (nomic-embed-text, phi3:mini, llama3.2:3b, qwen2.5:7b on demand) or Groq</td></tr>
+              <tr><td>Scraping</td><td>Playwright, Camoufox, rate limits and freeze on 403/429</td></tr>
+            </tbody>
+          </table>
+          <p>
+            Optional: OpenClaw skills under <code>openclaw-skills/</code> for messaging integrations; SMTP for email
+            digests when configured.
+          </p>
+        </section>
+
+        <section id="pipeline">
+          <h2>Job pipeline</h2>
+          <ol>
+            <li><strong>Fetch</strong> — Worker or admin trigger pulls listings from configured job platform sources.</li>
+            <li><strong>Extract</strong> — LLM extracts skill tags from descriptions (and your resume for profile).</li>
+            <li><strong>Embed</strong> — Job text embedded (768-dim vectors) when embeddings are enabled.</li>
+            <li><strong>Score</strong> — Per-user 0–100 score: semantic similarity + IDF-weighted skill overlap.</li>
+            <li><strong>Threshold</strong> — Jobs below your minimum score stay in review/low feeds; alerts for clears.</li>
+            <li><strong>Notify</strong> — Optional SMTP digest for jobs that met threshold.</li>
+          </ol>
+          <p>
+            Application flow: <code>discovered → applied → interview → offered / rejected / archived</code> on the
+            Kanban board. Dismiss hides a job from your feeds without tracking.
+          </p>
+        </section>
+
+        <section id="configuration">
+          <h2>Configuration</h2>
+          <h3>Environment (<code>.env</code>)</h3>
+          <table class="docs-table">
+            <thead><tr><th>Variable</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td><code>JWT_SECRET</code></td><td>Auth signing (required; use <code>openssl rand -hex 32</code>)</td></tr>
+              <tr><td><code>CRON_SECRET</code></td><td><code>X-Cron-Secret</code> for <code>POST /api/v1/cron/tick</code></td></tr>
+              <tr><td><code>LLM_BACKEND</code></td><td><code>ollama</code> (local) or <code>groq</code></td></tr>
+              <tr><td><code>REGISTRATION_MODE</code></td><td><code>open</code>, <code>invite</code>, or <code>closed</code></td></tr>
+              <tr><td><code>ADMIN_EMAIL</code> / <code>ADMIN_PASSWORD</code></td><td>Bootstrap admin (created once at startup)</td></tr>
+              <tr><td><code>JOBHUNTER_IMAGE_TAG</code></td><td>GHCR tag for backend/frontend (<code>latest</code> or release tag)</td></tr>
+              <tr><td><code>SMTP_*</code></td><td>Optional digest email</td></tr>
+            </tbody>
+          </table>
+          <p>Compose overrides <code>DATABASE_URL</code> and <code>OLLAMA_BASE_URL</code> for containers automatically.</p>
+
+          <h3>In-app preferences (Settings)</h3>
+          <ul>
+            <li>Score threshold (%), locations, current title</li>
+            <li>Scrape schedule: enabled, times (e.g. <code>08:00,20:00</code>), timezone</li>
+            <li>Resume skills tags and scrape schedule drive fetch queries</li>
+          </ul>
+        </section>
+
+        <section id="app-guide">
+          <h2>Using the app</h2>
+          <p>After login at <code>http://localhost:8080</code>:</p>
+          <table class="docs-table">
+            <thead><tr><th>Route</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td><code>/dashboard</code></td><td>Stats, actions, top jobs to review</td></tr>
+              <tr><td><code>/review</code></td><td>Jobs below threshold, filters</td></tr>
+              <tr><td><code>/jobs/:id</code></td><td>Detail, match breakdown, track or dismiss</td></tr>
+              <tr><td><code>/applications</code></td><td>Kanban pipeline</td></tr>
+              <tr><td><code>/resume</code></td><td>Upload → skills → tailored PDF/DOCX</td></tr>
+              <tr><td><code>/prep/:jobId</code></td><td>Interview gaps, resources, study plan</td></tr>
+              <tr><td><code>/processes</code></td><td>Scraper health, manual triggers, run logs</td></tr>
+              <tr><td><code>/settings</code></td><td>Profile, job prefs, scrape schedule, danger zone</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="api">
+          <h2>API (v1)</h2>
+          <p>Base path <code>/api/v1</code>. Authenticated routes use Bearer JWT unless noted.</p>
+          <ul>
+            <li><code>POST /auth/register</code>, <code>/auth/login</code>, <code>/auth/refresh</code>, <code>GET /auth/me</code></li>
+            <li><code>GET /jobs</code>, <code>GET /jobs/{id}</code>, <code>POST /jobs/{id}/dismiss</code></li>
+            <li><code>GET /applications/kanban</code>, <code>PATCH /applications/{id}</code></li>
+            <li><code>POST /resume/upload</code> (SSE progress), <code>GET /resume/versions</code></li>
+            <li><code>GET /interview-prep/{job_id}</code></li>
+            <li><code>GET/PUT /users/me/scrape-schedule</code></li>
+            <li><code>POST /cron/tick</code> — header <code>X-Cron-Secret</code> (worker / external cron)</li>
+            <li><code>GET /health</code> — database and model reachability</li>
+          </ul>
+        </section>
+
+        <section id="updates">
+          <h2>Updates (GHCR)</h2>
+          <p>
+            To upgrade app code without rebuilding on your machine. Private GHCR packages require
+            <code>docker login ghcr.io</code> (PAT with <code>read:packages</code>).
+          </p>
+          <p>Steps:</p>
+          <ol>
+            <li>Note the new release tag on GitHub (or keep using <code>latest</code>).</li>
+            <li>Update <code>JOBHUNTER_IMAGE_TAG</code> in <code>.env</code> if you pin versions.</li>
+            <li>Merge any new keys from the release <code>.env.example</code> if the release notes say to.</li>
+            <li>
+              Pull and recreate app services:
+              <pre class="docs-pre"><code>docker compose pull backend worker frontend
+docker compose up -d --no-build backend worker frontend</code></pre>
+            </li>
+            <li>Check <code>/api/v1/health</code> and the UI.</li>
+          </ol>
+          <p>
+            Roll back by setting <code>JOBHUNTER_IMAGE_TAG</code> to the previous tag and pulling again. Database volumes
+            are unchanged unless you run <code>down -v</code>.
+          </p>
+        </section>
+
+        <section id="troubleshooting">
+          <h2>Troubleshooting</h2>
+          <table class="docs-table">
+            <thead><tr><th>Issue</th><th>What to try</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>403 on register</td>
+                <td><code>REGISTRATION_MODE=open</code> in <code>.env</code>; recreate backend</td>
+              </tr>
+              <tr>
+                <td>Admin password in <code>.env</code> ignored</td>
+                <td>Bootstrap admin is created once; change password in UI or <code>down -v</code> to reset data</td>
+              </tr>
+              <tr>
+                <td>CORS on :8080</td>
+                <td>Include <code>http://localhost:8080</code> in <code>CORS_ORIGINS</code></td>
+              </tr>
+              <tr>
+                <td>Ollama / embeddings errors</td>
+                <td><code>docker exec jobhunter-ollama ollama list</code>; re-pull models via ollama-init logs</td>
+              </tr>
+              <tr>
+                <td>No jobs</td>
+                <td>Settings schedule, <code>/processes</code> for frozen scrapers; admin scrape trigger</td>
+              </tr>
+              <tr>
+                <td>Blank UI</td>
+                <td><code>docker compose logs frontend backend --tail 50</code></td>
+              </tr>
+            </tbody>
+          </table>
+          <p>Schema updates run on backend startup (<code>create_all</code> + additive columns). No manual Alembic step for typical local installs.</p>
+        </section>
+
+        <section id="repo-docs">
+          <h2>Full repository documentation</h2>
+          <p>
+            For exhaustive detail, see the markdown docs in the
+            <a href="https://github.com/pdanielpaul186/jobHunter_monorepo">GitHub repository</a>.
+            Links below use the <strong>latest release tag</strong> when available (same version family as release zips);
+            otherwise they fall back to the <code>dev</code> branch.
+          </p>
+          <div class="docs-repo-links">
+            <a
+              data-jh-doc-path="docs/ARCHITECTURE.md"
+              href="https://github.com/pdanielpaul186/jobHunter_monorepo/blob/dev/docs/ARCHITECTURE.md"
+              rel="noopener noreferrer"
+            >
+              <strong>ARCHITECTURE.md</strong>
+              <span>Data model, scoring math, LLM backends, agents, API map</span>
+            </a>
+            <a
+              data-jh-doc-path="docs/deployment.md"
+              href="https://github.com/pdanielpaul186/jobHunter_monorepo/blob/dev/docs/deployment.md"
+              rel="noopener noreferrer"
+            >
+              <strong>deployment.md</strong>
+              <span>Step-by-step Docker setup, env tables, verification, deep troubleshooting</span>
+            </a>
+            <a
+              data-jh-doc-path="docs/CRON_SETUP.md"
+              href="https://github.com/pdanielpaul186/jobHunter_monorepo/blob/dev/docs/CRON_SETUP.md"
+              rel="noopener noreferrer"
+            >
+              <strong>CRON_SETUP.md</strong>
+              <span>Per-user scrape tick, worker loop, external cron options</span>
+            </a>
+            <a
+              data-jh-doc-path="README.md"
+              href="https://github.com/pdanielpaul186/jobHunter_monorepo/blob/dev/README.md"
+              rel="noopener noreferrer"
+            >
+              <strong>README.md</strong>
+              <span>Project structure, API list, CI/release, GHCR</span>
+            </a>
+          </div>
+        </section>
+      </article>
+    </div>
+
+    <footer class="footer">
+      <div class="footer__inner">
+        <a class="brand brand--sm" href="index.html">
+          <span class="brand__mark" aria-hidden="true">JH</span>
+          <span class="brand__text">JobHunter</span>
+        </a>
+        <nav class="footer__links" aria-label="Footer">
+          <a href="index.html">Home</a>
+          <a href="installation.html">Installation</a>
+          <a href="docs.html">Docs</a>
+          <a data-jh-release-link href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/pdanielpaul186/jobHunter_monorepo" rel="noopener noreferrer">GitHub</a>
+        </nav>
+        <p class="footer__copy">© <span id="year"></span> JobHunter · MIT</p>
+      </div>
+    </footer>
+
+    <script src="js/releases.js" defer></script>
+    <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
+  </body>
+</html>

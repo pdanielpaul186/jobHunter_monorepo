@@ -10,9 +10,39 @@ function latestReleasePageUrl(release) {
   return RELEASES_LATEST_PAGE;
 }
 
+function isSafeReleasePageUrl(url) {
+  try {
+    const u = new URL(url);
+    return (
+      u.protocol === "https:" &&
+      u.hostname === "github.com" &&
+      u.pathname.startsWith(`/${GITHUB_OWNER}/${GITHUB_REPO}/releases`)
+    );
+  } catch {
+    return false;
+  }
+}
+
 function applyReleaseLinks(url) {
+  const safe = isSafeReleasePageUrl(url) ? url : RELEASES_LATEST_PAGE;
   document.querySelectorAll("[data-jh-release-link]").forEach((el) => {
-    el.setAttribute("href", url);
+    el.setAttribute("href", safe);
+  });
+}
+
+const REPO_BLOB_BASE = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/blob`;
+const DOC_REF_FALLBACK = "dev";
+
+function isSafeReleaseTag(tag) {
+  return typeof tag === "string" && /^v[0-9A-Za-z._-]+$/.test(tag);
+}
+
+function applyDocLinks(tag) {
+  const ref = isSafeReleaseTag(tag) ? tag : DOC_REF_FALLBACK;
+  document.querySelectorAll("[data-jh-doc-path]").forEach((el) => {
+    const path = el.getAttribute("data-jh-doc-path");
+    if (!path || path.includes("..")) return;
+    el.setAttribute("href", `${REPO_BLOB_BASE}/${ref}/${path}`);
   });
 }
 
@@ -24,6 +54,7 @@ function pickLatest(releases) {
 
 async function wireReleaseLinks() {
   applyReleaseLinks(RELEASES_LATEST_PAGE);
+  applyDocLinks(null);
 
   try {
     const res = await fetch(RELEASES_API, {
@@ -32,7 +63,9 @@ async function wireReleaseLinks() {
     if (!res.ok) throw new Error(`GitHub API ${res.status}`);
     const data = await res.json();
     if (!Array.isArray(data)) throw new Error("unexpected response");
-    applyReleaseLinks(latestReleasePageUrl(pickLatest(data)));
+    const latest = pickLatest(data);
+    applyReleaseLinks(latestReleasePageUrl(latest));
+    applyDocLinks(latest?.tag_name);
     return;
   } catch {
     /* fall through to snapshot */
@@ -43,9 +76,12 @@ async function wireReleaseLinks() {
     if (!snap.ok) throw new Error("snapshot missing");
     const data = await snap.json();
     if (!Array.isArray(data)) throw new Error("invalid snapshot");
-    applyReleaseLinks(latestReleasePageUrl(pickLatest(data)));
+    const latest = pickLatest(data);
+    applyReleaseLinks(latestReleasePageUrl(latest));
+    applyDocLinks(latest?.tag_name);
   } catch {
     applyReleaseLinks(RELEASES_LATEST_PAGE);
+    applyDocLinks(null);
   }
 }
 

@@ -6,10 +6,14 @@ Marketing site derived from the Job Hunter product overview. Copy uses generic *
 
 | Path | Purpose |
 |------|---------|
-| `index.html` | Page structure and content |
+| `index.html` | Marketing home page |
+| `installation.html` | Step-by-step Docker installation guide |
+| `docs.html` | Reference docs (architecture, API, GHCR updates) |
+| `css/docs.css` | Documentation layout styles |
 | `css/site.css` | Layout and theme (aligned with the app’s `--jh-*` tokens) |
 | `js/theme.js` | Light/dark mode toggle (`localStorage` key `jh_lp_theme`) |
-| `js/releases.js` | Points all `[data-jh-release-link]` anchors to the latest [GitHub release page](https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest) (API + snapshot fallback) |
+| `js/releases.js` | Release page URLs (`[data-jh-release-link]`) and repo doc links at latest tag (`[data-jh-doc-path]`) |
+| `scripts/validate_landing.py` | CI: internal links, `data-jh-doc-path` targets, install keyword checks |
 | `data/releases.snapshot.json` | Bundled release metadata when the API is unavailable |
 
 ## Preview locally

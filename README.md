@@ -52,7 +52,7 @@ Angular (http://localhost:8080) ←→ FastAPI (http://localhost:8000) ←→ Po
 ## Project Structure
 ```
 job-hunter/
-├── landing/                        # Static marketing site + GitHub Releases download section
+├── landing/                        # Static site: marketing (`index.html`) + docs (`docs.html`)
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                 # FastAPI, CORS, lifespan

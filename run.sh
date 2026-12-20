@@ -85,7 +85,7 @@ if [ "$ok" = "1" ]; then
   echo
   echo -e "  ${GREEN}✔  Job Hunter is up and running!${NC}"
   echo
-  echo "     UI:        http://localhost:8080   (register the first account here)"
+  echo "     UI:        http://localhost:8080/login   (ADMIN_EMAIL / ADMIN_PASSWORD from .env)"
   echo "     Health:    http://localhost:8000/api/v1/health"
   echo
   echo "     Stop with: docker compose down   (data is kept)"

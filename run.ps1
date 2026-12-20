@@ -96,7 +96,7 @@ if ($ok) {
     Write-Host ""
     Write-Host "  OK - Job Hunter is up and running!" -ForegroundColor Green
     Write-Host ""
-    Write-Host "     UI:        http://localhost:8080   (register the first account here)"
+    Write-Host "     UI:        http://localhost:8080/login   (ADMIN_EMAIL / ADMIN_PASSWORD from .env)"
     Write-Host "     Health:    http://localhost:8000/api/v1/health"
     Write-Host ""
     Write-Host "     Stop with: docker compose down   (data is kept)"

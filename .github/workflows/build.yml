@@ -32,6 +32,9 @@ jobs:
           test -f landing/css/site.css
           test -f landing/js/releases.js
           test -f landing/js/theme.js
+          test -f landing/docs.html
+          test -f landing/installation.html
+          test -f landing/css/docs.css
           node --check landing/js/theme.js
           node --check landing/js/releases.js
           python -c "
@@ -44,6 +47,7 @@ jobs:
               assert r.get('html_url'), 'each release needs html_url'
           print(f'landing snapshot OK ({len(data)} release(s))')
           "
+          python landing/scripts/validate_landing.py
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

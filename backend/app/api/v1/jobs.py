@@ -601,27 +601,18 @@ async def list_scraper_runs(
 
 @router.get("/scheduler/status")
 async def get_scheduler_status(
-    current_user: User = Depends(get_current_admin_user),
+    current_user: User = Depends(get_current_user),
 ):
-    from app.services.scheduler import compute_deadline_plan, estimate_durations
-    from app.config import get_settings as _gs
+    from app.services.scheduler import estimate_durations
+    from app.utils.schedule import schedule_payload
 
-    from app.services.scheduler import compute_deadline_plan
-
-    s = _gs()
-    if s.SCRAPE_DEADLINE:
-        deadlines = [d.strip() for d in s.SCRAPE_DEADLINE.split(",") if d.strip()]
-        return {
-            "mode": "deadline",
-            "deadlines": deadlines,
-            "plans": [
-                {**await compute_deadline_plan(d), "deadline_hhmm": d}
-                for d in deadlines
-            ],
-        }
+    payload = schedule_payload(current_user.preferences or {})
     return {
-        "mode": "cron",
-        "cron_hours": s.SCRAPE_CRON_HOURS,
+        "mode": "user",
+        "enabled": payload["enabled"],
+        "times": payload["times"],
+        "timezone": payload["timezone"],
+        "times_utc": payload["times_utc"],
         "estimates": await estimate_durations(),
     }
 

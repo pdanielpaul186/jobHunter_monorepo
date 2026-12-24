@@ -65,6 +65,7 @@ jobs:
           labels: ${{ steps.meta_backend.outputs.labels }}
           build-args: |
             SKIP_CAMOUFOX_FETCH=0
+            APP_VERSION=${{ inputs.image_tag }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 

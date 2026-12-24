@@ -3,8 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Install JobHunter locally with Docker — step-by-step guide." />
+    <meta name="description" content="Install JobHunter locally with Docker — step-by-step guide for the self-hosted job tracker." />
     <title>Installation — JobHunter</title>
+    <link rel="canonical" href="https://job-hunter-2n18.onrender.com/installation.html" />
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+    <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="JobHunter" />
+    <meta property="og:url" content="https://job-hunter-2n18.onrender.com/installation.html" />
+    <meta property="og:title" content="Installation — JobHunter" />
+    <meta property="og:description" content="Install JobHunter locally with Docker — step-by-step guide." />
+    <meta property="og:image" content="https://job-hunter-2n18.onrender.com/assets/og-preview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Installation — JobHunter" />
+    <meta name="twitter:image" content="https://job-hunter-2n18.onrender.com/assets/og-preview.png" />
     <script>
       (function () {
         try {
@@ -21,7 +33,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="css/site.css" />
     <link rel="stylesheet" href="css/docs.css" />
-    <script src="js/theme.js"></script>
+    <script src="js/theme.js" defer></script>
   </head>
   <body>
     <header class="navbar docs-nav-tabs">
@@ -63,6 +75,16 @@
           Run JobHunter on your machine with Docker Compose. This guide walks through download, configuration, startup,
           and verification. Expected first-run time: 10–20 minutes (images + Ollama models).
         </p>
+        <div class="prereq-badges" aria-label="Prerequisites">
+          <span>Docker Desktop / Compose v2</span>
+          <span>8 GB RAM (16 GB recommended)</span>
+          <span>macOS · Linux · Windows WSL2</span>
+        </div>
+        <div class="docs-card">
+          <strong>One-command quickstart</strong>
+          <pre class="docs-pre"><code>./run.sh</code></pre>
+          <p>Windows: <code>.\run.ps1</code>. The launcher creates <code>.env</code> and starts the stack.</p>
+        </div>
 
         <section id="before-you-start">
           <h2>Before you start</h2>
@@ -161,7 +183,7 @@ cd jobHunter_monorepo</code></pre>
 docker compose up -d</code></pre>
           <p>Watch startup logs:</p>
           <pre class="docs-pre"><code>docker compose logs -f backend</code></pre>
-          <p>Look for: database init → <code>Application startup complete</code> → scraper pools started.</p>
+          <p>Look for: database init → <code>Application startup complete</code>. Scrapers start only after you click Run job scrape or a due cron tick.</p>
         </section>
 
         <section id="verify">
@@ -251,12 +273,16 @@ docker exec jobhunter-ollama ollama pull llama3.2:3b</code></pre>
           <pre class="docs-pre"><code>docker compose down -v</code></pre>
           <p>Removes Postgres jobs, users, Ollama models cache, and Redis data.</p>
           <h3>Update app version</h3>
-          <pre class="docs-pre"><code># Bump JOBHUNTER_IMAGE_TAG in .env, then:
+          <p>Preferred: after login, an admin clicks <strong>Update now</strong> in the app. JobHunter starts a temporary updater container, leaves the current stack running until the new build is healthy, then swaps containers and deletes the updater. Host scripts remain as a fallback:</p>
+          <pre class="docs-pre"><code>./update.sh          # macOS / Linux
+.\update.ps1         # Windows</code></pre>
+          <pre class="docs-pre"><code># Manual GHCR:
+# Bump JOBHUNTER_IMAGE_TAG in .env, then:
 docker compose pull backend worker frontend
 docker compose up -d --no-build backend worker frontend
 
-# Or from source:
-git pull
+# Or from the release branch:
+git fetch origin release && git checkout release && git pull
 docker compose up -d --build</code></pre>
         </section>
 
@@ -285,6 +311,7 @@ docker compose up -d --build</code></pre>
     </footer>
 
     <script src="js/releases.js" defer></script>
+    <script src="js/docs.js" defer></script>
     <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
   </body>
 </html>

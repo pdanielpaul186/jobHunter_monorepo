@@ -211,8 +211,7 @@ Per-user scrape schedule is set in UI: **Settings → Scrape schedule** (`enable
 
 ## Removed (Local-Only)
 
-- `render.yaml` → `render.yaml.disabled`
-- `Dockerfile.cloud` → `Dockerfile.cloud.disabled`
+- `render.yaml` and `Dockerfile.cloud` removed
 - `frontend/vercel.json` removed (nginx handles `/api` → `backend:8000`)
 - `.github/workflows/cron.yml` + `deploy.yml` → `.disabled` (worker loop replaces external cron)
 

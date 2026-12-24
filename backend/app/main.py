@@ -2,12 +2,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-import asyncio
 import structlog
 
 from app.config import get_settings
 from app.database.session import init_db, ensure_bootstrap_admin, close_db
-from app.api.v1 import jobs, applications, resume, interview, users, health, auth, cron
+from app.api.v1 import jobs, applications, resume, interview, users, health, auth, cron, updates
 from app.services.scheduler import start_scheduler, shutdown_scheduler
 
 settings = get_settings()
@@ -42,17 +41,8 @@ async def lifespan(app: FastAPI):
             hint="Check DATABASE_URL: on Render use Supabase POOLER (Transaction, 6543, *.pooler.supabase.com?pgbouncer=true), not direct db.*.supabase.co (IPv6).",
         )
 
-    async def _warm_browsers():
-        try:
-            await scraper_pool.start()
-        except Exception as e:
-            logger.warning("scraper_pool_start_failed", error=str(e))
-        try:
-            await camoufox_pool.start()
-        except Exception as e:
-            logger.warning("camoufox_pool_start_failed", error=str(e))
-
-    asyncio.create_task(_warm_browsers())
+    # Browsers start lazily on an explicit scrape (button or due cron), never on login/startup.
+    logger.info("scraper_pools_deferred", reason="start_only_on_scrape")
 
     if getattr(settings, "ENABLE_SCHEDULER", True) and not getattr(
         settings, "EXTERNAL_CRON_ENABLED", False
@@ -131,6 +121,7 @@ app.include_router(applications.router, prefix=settings.API_V1_PREFIX)
 app.include_router(resume.router, prefix=settings.API_V1_PREFIX)
 app.include_router(interview.router, prefix=settings.API_V1_PREFIX)
 app.include_router(cron.router, prefix=settings.API_V1_PREFIX)
+app.include_router(updates.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")

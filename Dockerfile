@@ -12,6 +12,8 @@ COPY backend/requirements.txt ./requirements.txt
 RUN pip install --upgrade pip && pip install -r requirements.txt
 # CI sets SKIP_CAMOUFOX_FETCH=1 to validate the image without downloading browsers.
 ARG SKIP_CAMOUFOX_FETCH=0
+ARG APP_VERSION=0.1.0
+ENV APP_VERSION=$APP_VERSION
 RUN if [ "$SKIP_CAMOUFOX_FETCH" = "0" ]; then camoufox fetch; fi
 
 COPY backend/ ./backend/

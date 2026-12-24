@@ -27,6 +27,18 @@ def main() -> int:
     if not html_pages:
         errors.append("no landing/*.html pages found")
 
+    for required in (
+        "robots.txt",
+        "sitemap.xml",
+        "assets/favicon.svg",
+        "assets/og-preview.png",
+        "assets/apple-touch-icon.png",
+        "js/docs.js",
+        "js/preview-tabs.js",
+    ):
+        if not (LANDING / required).is_file():
+            errors.append(f"missing landing/{required}")
+
     for page in html_pages:
         text = page.read_text(encoding="utf-8")
         for match in HREF_RE.finditer(text):

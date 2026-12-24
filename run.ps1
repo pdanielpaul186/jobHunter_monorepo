@@ -79,6 +79,7 @@ if ($jhTag -and $jhTag -ne 'local') {
 else {
     docker compose up -d --build
 }
+docker compose --profile update build updater
 
 # --- 4. Wait for health -----------------------------------------------------
 Write-Host ""

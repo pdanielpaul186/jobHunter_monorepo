@@ -20,3 +20,5 @@ def test_fastapi_app_imports():
 
     paths = [getattr(r, "path", "") for r in app.routes]
     assert any("/health" in (p or "") for p in paths)
+    assert any("/updates" in (p or "") for p in paths)
+    assert any("/today-stats" in (p or "") for p in paths)

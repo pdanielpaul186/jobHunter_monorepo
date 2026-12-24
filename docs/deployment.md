@@ -1,6 +1,6 @@
 # Deployment — Local (Docker) — Detailed Steps & Infra
 
-> **Scope:** Local-only deployment. Cloud (Render + Vercel + Supabase) has been **disabled** (`render.yaml.disabled`, `Dockerfile.cloud.disabled`, `frontend/vercel.json` removed, `.github/workflows/*.disabled`). Everything runs via `docker-compose.yml` on a single machine.
+> **Scope:** Local-only deployment. Cloud artifacts (`render.yaml`, `Dockerfile.cloud`, `frontend/vercel.json`) have been removed, and `.github/workflows/*.disabled` stay off. Everything runs via `docker-compose.yml` on a single machine.
 
 ---
 
@@ -185,13 +185,18 @@ npm run start  # ng serve → http://localhost:4200 (proxy.conf.json → http://
 
 ### 4.3 Update code
 
+Preferred: sign in as admin and use **Update now** on the in-app banner. The API inspects the running Compose project, starts `jobhunter-updater`, pulls or builds the new images while the current containers keep serving, health-checks canary containers, then recreates `backend`/`worker`/`frontend` and removes the updater.
+
 ```bash
+# First-time / after pulling this feature:
+docker compose --profile update build updater
+docker compose up -d --build backend frontend
+
+# Manual fallback:
+./update.sh
+# or
 git pull
-docker compose up --build -d   # rebuilds backend (playwright) + frontend (ng build)
-# or targeted:
-docker compose build backend && docker compose up -d backend worker
-docker compose build frontend && docker compose up -d frontend
-docker compose logs -f backend
+docker compose up --build -d
 ```
 
 ### 4.4 Stop
@@ -254,4 +259,4 @@ curl -s http://127.0.0.1:8000/api/v1/applications/$APP_ID/history -H "Authorizat
 - **Frontend proxy:** dev `frontend/proxy.conf.json` (`/api → http://127.0.0.1:8000`) for `ng serve`; prod `frontend/nginx.conf` (`/api/ → http://backend:8000`, `1800s` timeout, `client_max_body 20m`, SPA `try_files`).
 - **Supabase note:** Local uses `pgvector/pgvector:pg16` at `postgres:5432`. To use Supabase again, set `DATABASE_URL=postgresql://postgres.<ref>:<pass>@aws-0-<region>.pooler.supabase.com:6543/postgres` and remove compose `DATABASE_URL` overrides for `backend`/`worker`.
 - **Security:** Keep `.env` out of git (already `.gitignore`'d). Use `openssl rand -hex 32` for `JWT_SECRET` + `CRON_SECRET`.
-- **Disabled cloud:** `render.yaml.disabled`, `Dockerfile.cloud.disabled`, `frontend/vercel.json` removed, `.github/workflows/*.disabled` — re-enable by renaming and setting `ghcr.io/OWNER/REPO` + `Vercel` `YOUR_RENDER_URL`.
+- **Removed cloud files:** `render.yaml`, `Dockerfile.cloud`, and `frontend/vercel.json` are gone. `.github/workflows/*.disabled` stay unused.

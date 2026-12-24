@@ -55,6 +55,12 @@ async def update_preferences(
 ):
     # Merge partial updates so single-field edits (e.g. current_title) never wipe experience etc.
     merged = {**(current_user.preferences or {}), **prefs}
+    from app.utils.schedule import schedule_payload, utc_times_for
+
+    payload = schedule_payload(merged)
+    merged["scrape_times"] = payload["times"]
+    merged["scrape_timezone"] = payload["timezone"]
+    merged["scrape_times_utc"] = utc_times_for(payload["times"], payload["timezone"])
     validated = UserPreferences(**merged)
     current_user.preferences = validated.model_dump()
     await db.commit()
@@ -188,12 +194,9 @@ async def get_dashboard_stats(
 
 @router.get("/me/scrape-schedule", response_model=ScrapeSchedule)
 async def get_scrape_schedule(current_user: User = Depends(get_current_user)):
-    prefs = current_user.preferences or {}
-    return ScrapeSchedule(
-        enabled=prefs.get("scrape_enabled", True),
-        times=prefs.get("scrape_times", ["08:00", "20:00"]),
-        timezone=prefs.get("scrape_timezone", "Asia/Kolkata"),
-    )
+    from app.utils.schedule import schedule_payload
+
+    return ScrapeSchedule(**schedule_payload(current_user.preferences or {}))
 
 
 @router.put("/me/scrape-schedule", response_model=ScrapeSchedule)
@@ -202,39 +205,25 @@ async def update_scrape_schedule(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    from app.utils.schedule import clean_times, resolve_timezone, schedule_payload, utc_times_for
+
     prefs = dict(current_user.preferences or {})
     if data.enabled is not None:
         prefs["scrape_enabled"] = data.enabled
     if data.times is not None:
-        cleaned = []
-        for t in data.times:
-            t = str(t).strip()
-            try:
-                h, m = t.split(":")
-                h, m = int(h), int(m)
-                if 0 <= h <= 23 and 0 <= m <= 59:
-                    cleaned.append(f"{h:02d}:{m:02d}")
-            except Exception:
-                continue
-        prefs["scrape_times"] = cleaned or ["08:00"]
+        prefs["scrape_times"] = clean_times(data.times) or ["08:00"]
     if data.timezone is not None:
-        prefs["scrape_timezone"] = data.timezone.strip() or "Asia/Kolkata"
-    validated = UserPreferences(
-        **{
-            **prefs,
-            "scrape_enabled": prefs.get("scrape_enabled", True),
-            "scrape_times": prefs.get("scrape_times", ["08:00", "20:00"]),
-            "scrape_timezone": prefs.get("scrape_timezone", "Asia/Kolkata"),
-        }
-    )
+        prefs["scrape_timezone"] = resolve_timezone(data.timezone)
+    payload = schedule_payload(prefs)
+    prefs["scrape_enabled"] = payload["enabled"]
+    prefs["scrape_times"] = payload["times"]
+    prefs["scrape_timezone"] = payload["timezone"]
+    prefs["scrape_times_utc"] = utc_times_for(payload["times"], payload["timezone"])
+    validated = UserPreferences(**{**(current_user.preferences or {}), **prefs})
     current_user.preferences = validated.model_dump()
     await db.commit()
     await db.refresh(current_user)
-    return ScrapeSchedule(
-        enabled=prefs.get("scrape_enabled", True),
-        times=prefs.get("scrape_times", ["08:00", "20:00"]),
-        timezone=prefs.get("scrape_timezone", "Asia/Kolkata"),
-    )
+    return ScrapeSchedule(**schedule_payload(current_user.preferences or {}))
 
 
 @router.delete("/admin/jobs", status_code=204)

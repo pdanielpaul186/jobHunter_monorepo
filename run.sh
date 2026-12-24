@@ -69,6 +69,7 @@ if [ -n "$jobhunter_tag" ] && [ "$jobhunter_tag" != "local" ]; then
 else
   docker compose up -d --build
 fi
+docker compose --profile update build updater
 
 # --- 4. Wait for health ----------------------------------------------------
 echo

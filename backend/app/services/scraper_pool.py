@@ -87,7 +87,17 @@ class ScraperPool:
         self.request_times: Dict[str, List[float]] = {}
         self._playwright = None
 
+    def _ensure_source(self, source: str) -> None:
+        if source not in self.circuit_breakers:
+            self.circuit_breakers[source] = CircuitBreaker(source)
+        if source not in self.request_times:
+            self.request_times[source] = []
+
     async def start(self):
+        for source in ["linkedin", "naukri"]:
+            self._ensure_source(source)
+        if self.browser:
+            return
         self._playwright = await async_playwright().start()
         self.browser = await self._playwright.chromium.launch(
             headless=True,
@@ -98,9 +108,6 @@ class ScraperPool:
                 "--disable-setuid-sandbox",
             ],
         )
-        for source in ["linkedin", "naukri"]:
-            self.circuit_breakers[source] = CircuitBreaker(source)
-            self.request_times[source] = []
         logger.info("scraper_pool_started")
 
     async def stop(self):
@@ -150,6 +157,9 @@ class ScraperPool:
 
     @asynccontextmanager
     async def get_context(self, source: str):
+        self._ensure_source(source)
+        if self.browser is None:
+            await self.start()
         if not self.circuit_breakers[source].can_proceed():
             raise BlockedError(f"{source} circuit breaker open")
 
@@ -212,12 +222,15 @@ class ScraperPool:
         return random.choice(agents)
 
     def record_success(self, source: str):
+        self._ensure_source(source)
         self.circuit_breakers[source].record_success()
 
     def record_failure(self, source: str):
+        self._ensure_source(source)
         self.circuit_breakers[source].record_failure()
 
     def is_frozen(self, source: str) -> bool:
+        self._ensure_source(source)
         cb = self.circuit_breakers[source]
         if cb.state != "open":
             return False
@@ -231,6 +244,7 @@ class ScraperPool:
         return True
 
     def get_freeze_until(self, source: str) -> Optional[datetime]:
+        self._ensure_source(source)
         cb = self.circuit_breakers[source]
         if cb.state == "open" and cb.last_failure:
             return cb.last_failure + timedelta(seconds=cb.recovery_timeout)

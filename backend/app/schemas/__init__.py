@@ -103,6 +103,7 @@ class UserPreferences(BaseModel):
     scrape_enabled: bool = True
     scrape_times: List[str] = Field(default_factory=lambda: ["08:00", "20:00"])
     scrape_timezone: str = "Asia/Kolkata"
+    scrape_times_utc: List[str] = Field(default_factory=list)
     show_archived: bool = False
 
 
@@ -110,6 +111,7 @@ class ScrapeSchedule(BaseModel):
     enabled: bool = True
     times: List[str] = Field(default_factory=lambda: ["08:00", "20:00"])
     timezone: str = "Asia/Kolkata"
+    times_utc: List[str] = Field(default_factory=list)
 
 
 class ScrapeScheduleUpdate(BaseModel):
@@ -256,6 +258,19 @@ class ApplicationResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator(
+        "applied_at",
+        "interview_scheduled_at",
+        "offer_received_at",
+        "rejected_at",
+        "created_at",
+        "updated_at",
+        mode="before",
+    )
+    @classmethod
+    def _utc_application_times(cls, v):
+        return _as_aware_utc(v)
 
 
 class KanbanColumn(BaseModel):

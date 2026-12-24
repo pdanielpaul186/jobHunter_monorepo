@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     # App
     APP_NAME: str = "Job Hunter"
     APP_VERSION: str = "0.1.0"
+    JOBHUNTER_IMAGE_TAG: str = "local"
     DEBUG: bool = True
     API_V1_PREFIX: str = "/api/v1"
 

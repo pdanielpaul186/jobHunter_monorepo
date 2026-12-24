@@ -14,6 +14,10 @@ Marketing site derived from the Job Hunter product overview. Copy uses generic *
 | `js/theme.js` | Light/dark mode toggle (`localStorage` key `jh_lp_theme`) |
 | `js/releases.js` | Release page URLs (`[data-jh-release-link]`) and repo doc links at latest tag (`[data-jh-doc-path]`) |
 | `scripts/validate_landing.py` | CI: internal links, `data-jh-doc-path` targets, install keyword checks |
+| `robots.txt` / `sitemap.xml` | Search engine crawl rules and page list |
+| `assets/` | Favicon, Open Graph image, product preview screenshots |
+| `js/docs.js` | Copy buttons on documentation code blocks |
+| `js/preview-tabs.js` | Tabbed product screenshots on the home page |
 | `data/releases.snapshot.json` | Bundled release metadata when the API is unavailable |
 
 ## Preview locally

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://job-hunter-2n18.onrender.com/sitemap.xml

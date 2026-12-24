@@ -5,9 +5,48 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="JobHunter — local-first autonomous job search. AI ranks listings on your machine so you review matches, not job platform tabs."
+      content="JobHunter — local-first AI job search and self-hosted job tracker. Docker job search automation ranks listings on your machine so you review matches, not job platform tabs."
     />
     <title>JobHunter — Local-first AI job search</title>
+    <link rel="canonical" href="https://job-hunter-2n18.onrender.com/" />
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+    <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="JobHunter" />
+    <meta property="og:url" content="https://job-hunter-2n18.onrender.com/" />
+    <meta property="og:title" content="JobHunter — Local-first AI job search" />
+    <meta
+      property="og:description"
+      content="Stop scrolling job boards. JobHunter fetches listings on your schedule, ranks matches locally with AI, and tracks applications in one private workspace."
+    />
+    <meta property="og:image" content="https://job-hunter-2n18.onrender.com/assets/og-preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="JobHunter — Local-first AI job search" />
+    <meta
+      name="twitter:description"
+      content="Local-first autonomous job search. AI ranks listings on your machine so you review matches, not job platform tabs."
+    />
+    <meta name="twitter:image" content="https://job-hunter-2n18.onrender.com/assets/og-preview.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "JobHunter",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Linux, macOS, Windows (Docker)",
+        "license": "https://opensource.org/licenses/MIT",
+        "url": "https://job-hunter-2n18.onrender.com/",
+        "downloadUrl": "https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest",
+        "description": "Local-first autonomous job search. AI ranks listings on your machine so you review matches, not job platform tabs.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
     <script>
       (function () {
         try {
@@ -28,7 +67,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/site.css" />
-    <script src="js/theme.js"></script>
+    <script src="js/theme.js" defer></script>
   </head>
   <body>
     <header class="navbar docs-nav-tabs">
@@ -57,26 +96,26 @@
         <div class="hero__inner">
           <p class="announce">
             <span class="announce__dot" aria-hidden="true"></span>
-            Local-first · Runs on your machine with Docker
+            Local-first · Self-hosted job tracker · Docker
           </p>
           <h1 class="hero__title">
             Stop scrolling job boards.<br />
             <span class="text-gradient">Start reviewing ranked matches.</span>
           </h1>
           <p class="hero__sub">
-            JobHunter fetches listings from job platforms on your schedule, scores each role with AI against
-            your skills and preferences, and tracks applications in one private workspace.
+            JobHunter is a local-first AI job search tool. It fetches listings from job platforms on your
+            schedule, scores each role against your skills, and tracks applications in one private workspace.
           </p>
           <div class="hero__ctas">
+            <a class="btn btn--primary btn--lg" href="installation.html">Install locally</a>
             <a
-              class="btn btn--primary btn--lg"
+              class="btn btn--secondary btn--lg"
               data-jh-release-link
               href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest"
               rel="noopener noreferrer"
             >
-              Start tracking free
+              Latest release
             </a>
-            <a class="btn btn--secondary btn--lg" href="#how-it-works">See how it works</a>
           </div>
 
           <div class="preview" aria-label="Product preview: application pipeline">
@@ -87,16 +126,16 @@
               <p class="preview__label">Application pipeline</p>
               <div class="kanban">
                 <div class="kanban__col">
-                  <h3 class="kanban__title">Applied</h3>
+                  <p class="kanban__title">Applied</p>
                   <div class="kanban__card">Platform Engineer · 87% match</div>
                   <div class="kanban__card">Backend Lead · 82% match</div>
                 </div>
                 <div class="kanban__col">
-                  <h3 class="kanban__title">Interviewing</h3>
+                  <p class="kanban__title">Interviewing</p>
                   <div class="kanban__card kanban__card--active">SaaS Startup · Technical round</div>
                 </div>
                 <div class="kanban__col">
-                  <h3 class="kanban__title kanban__title--success">Offers</h3>
+                  <p class="kanban__title kanban__title--success">Offers</p>
                   <div class="kanban__card kanban__card--offer">FinTech Co · Accepted</div>
                 </div>
               </div>
@@ -126,10 +165,52 @@
         </div>
       </section>
 
-      <section id="features" class="section">
+      <section id="product" class="section">
+        <div class="section__head">
+          <h2>See the workspace</h2>
+          <p class="section__sub">Ranked matches, a Kanban pipeline, and resume tailoring — all on your machine.</p>
+        </div>
+        <div class="preview-tabs" data-preview-tabs>
+          <div class="preview-tabs__list" role="tablist" aria-label="Product screens">
+            <button type="button" role="tab" aria-selected="true" data-tab="dashboard">Ranked dashboard</button>
+            <button type="button" role="tab" aria-selected="false" data-tab="kanban">Kanban pipeline</button>
+            <button type="button" role="tab" aria-selected="false" data-tab="resume">Resume tailoring</button>
+          </div>
+          <figure class="preview-tabs__panel" data-panel="dashboard">
+            <img
+              src="assets/preview-dashboard.png"
+              width="1280"
+              height="720"
+              alt="JobHunter ranked match dashboard showing jobs with 0–100 AI scores"
+            />
+          </figure>
+          <figure class="preview-tabs__panel" data-panel="kanban" hidden>
+            <img
+              src="assets/preview-kanban.png"
+              width="1280"
+              height="720"
+              alt="JobHunter Kanban pipeline with Applied, Interviewing, and Offers columns"
+              loading="lazy"
+            />
+          </figure>
+          <figure class="preview-tabs__panel" data-panel="resume" hidden>
+            <img
+              src="assets/preview-resume.png"
+              width="1280"
+              height="720"
+              alt="JobHunter resume tailoring view with skill match and gap analysis"
+              loading="lazy"
+            />
+          </figure>
+        </div>
+      </section>
+
+      <section id="features" class="section section--alt">
         <div class="section__head">
           <h2>Built for serious job hunts</h2>
-          <p class="section__sub">Autonomous search, personal ranking, and a full tracking stack—without a cloud account.</p>
+          <p class="section__sub">
+            Open-source job application tracker and private job board aggregator — without a cloud account.
+          </p>
         </div>
         <div class="features-grid">
           <article class="feature-card">
@@ -142,7 +223,7 @@
           </article>
           <article class="feature-card">
             <div class="feature-card__icon feature-card__icon--emerald" aria-hidden="true">◎</div>
-            <h3>AI ranking for you</h3>
+            <h3>AI resume matching</h3>
             <p>
               Embeddings plus skill coverage produce a 0–100 match score. Your threshold and locations filter
               what lands on your dashboard.
@@ -159,19 +240,19 @@
         </div>
       </section>
 
-      <section id="how-it-works" class="section section--alt">
+      <section id="how-it-works" class="section">
         <div class="section__head">
           <h2>How it works</h2>
-          <p class="section__sub">From download to your first ranked shortlist in three steps.</p>
+          <p class="section__sub">From Docker install to your first ranked shortlist in three steps.</p>
         </div>
         <ol class="steps">
           <li class="step">
             <span class="step__num">1</span>
             <div>
-              <h3>Download &amp; run locally</h3>
+              <h3>Install and run locally</h3>
               <p>
-                Grab the latest release, start the Docker Compose stack, and open the UI on your machine—no sign-up
-                or hosted account required.
+                Follow the installation guide, start the Docker Compose stack, and open the UI on your machine—no
+                hosted account required.
               </p>
             </div>
           </li>
@@ -180,8 +261,8 @@
             <div>
               <h3>Set preferences &amp; upload your resume</h3>
               <p>
-                Define locations, score threshold, and schedule. Skills extracted from your resume power the match
-                calculation on every new listing.
+                Define locations, score threshold, timezone, and schedule. Skills extracted from your resume power
+                the match calculation on every new listing.
               </p>
             </div>
           </li>
@@ -198,18 +279,51 @@
         </ol>
       </section>
 
+      <section id="faq" class="section section--alt">
+        <div class="section__head">
+          <h2>FAQ</h2>
+          <p class="section__sub">Common questions about privacy, platforms, and Docker requirements.</p>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>Does JobHunter send my resume to the cloud?</summary>
+            <p>
+              No. Resume parsing, embeddings, and match scores run on your machine with local models (or an
+              optional Groq key you control). There is no required JobHunter cloud account.
+            </p>
+          </details>
+          <details class="faq-item">
+            <summary>Which job platforms are supported?</summary>
+            <p>
+              JobHunter fetches public listings from configured job platforms. You choose sources in the app;
+              scrapes run only when you click Run job scrape or when your saved schedule is due.
+            </p>
+          </details>
+          <details class="faq-item">
+            <summary>What are the Docker requirements?</summary>
+            <p>
+              Docker Engine 24+ with Compose v2, about 8 GB RAM free (16 GB recommended), and free ports 5432,
+              6379, 8000, 8080, and 11434. See the <a href="installation.html">installation guide</a>.
+            </p>
+          </details>
+        </div>
+      </section>
+
       <section class="final-cta" aria-labelledby="final-cta-title">
         <div class="final-cta__inner">
           <h2 id="final-cta-title">Ready to run JobHunter on your machine?</h2>
           <p>MIT-licensed, open source, and built for private, local AI scoring.</p>
-          <a
-            class="btn btn--on-gradient btn--lg"
-            data-jh-release-link
-            href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest"
-            rel="noopener noreferrer"
-          >
-            Launch JobHunter
-          </a>
+          <div class="hero__ctas">
+            <a class="btn btn--on-gradient btn--lg" href="installation.html">Get started</a>
+            <a
+              class="btn btn--secondary btn--lg"
+              data-jh-release-link
+              href="https://github.com/pdanielpaul186/jobHunter_monorepo/releases/latest"
+              rel="noopener noreferrer"
+            >
+              View on GitHub releases
+            </a>
+          </div>
         </div>
       </section>
     </main>
@@ -238,6 +352,7 @@
     </footer>
 
     <script src="js/releases.js" defer></script>
+    <script src="js/preview-tabs.js" defer></script>
     <script>
       document.getElementById("year").textContent = new Date().getFullYear();
     </script>

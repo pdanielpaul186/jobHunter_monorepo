@@ -18,7 +18,7 @@ jobs:
       - name: Validate release archive contents
         run: |
           missing=0
-          for path in .env.example docker-compose.yml run.sh run.command run.ps1 Dockerfile init-pgvector.sql; do
+          for path in .env.example docker-compose.yml run.sh run.command run.ps1 update.sh update.ps1 Dockerfile init-pgvector.sql updater/Dockerfile updater/run-update.sh; do
             if ! git archive HEAD | tar -t | grep -qx "$path"; then
               echo "Release archive missing required path: $path"
               missing=1
@@ -35,8 +35,14 @@ jobs:
           test -f landing/docs.html
           test -f landing/installation.html
           test -f landing/css/docs.css
+          test -f landing/robots.txt
+          test -f landing/sitemap.xml
+          test -f landing/js/docs.js
+          test -f landing/js/preview-tabs.js
           node --check landing/js/theme.js
           node --check landing/js/releases.js
+          node --check landing/js/docs.js
+          node --check landing/js/preview-tabs.js
           python -c "
           import json
           from pathlib import Path
@@ -109,7 +115,7 @@ jobs:
           JWT_SECRET: ci-test-jwt-secret-do-not-use-in-production-32b
           ENABLE_SCHEDULER: "false"
           EXTERNAL_CRON_ENABLED: "true"
-        run: python -m pytest tests/test_smoke.py -q
+        run: python -m pytest tests/test_smoke.py tests/test_schedule.py tests/test_updates.py -q
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

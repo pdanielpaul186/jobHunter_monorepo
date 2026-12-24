@@ -254,7 +254,7 @@ Public repo → images are public; `docker pull` needs no login. Private forks r
 1. **Settings → Branches → Add rule** for `release`.
 2. Enable **Require a pull request before merging** (so changes flow via PR, not only direct push).
 3. Enable **Require status checks to pass** and select **`Build / build`** (reusable workflow job name shown on PRs). If you do not see it yet, open any PR into `release` once and wait for CI to finish—the check appears after the first run.
-4. Pushes that land on `release` still run the **Release** workflow; its `build` job must pass before a GitHub Release is created. Production Docker images run full `camoufox fetch`; CI uses `SKIP_CAMOUFOX_FETCH=1` for speed.
+4. Pushes that land on `release` still run the **Release** workflow; its `build` job must pass before a GitHub Release is created. Production images run `camoufox fetch` during the backend Docker build; the publish workflow supplies `secrets.GITHUB_TOKEN` as a BuildKit secret so GitHub’s API rate limit does not 403. Branch CI sets `SKIP_CAMOUFOX_FETCH=1`. Locally, if `camoufox fetch` 403s: `export GITHUB_TOKEN=$(gh auth token)` then `DOCKER_BUILDKIT=1 docker build --secret id=github_token,env=GITHUB_TOKEN .`
 
 ## License
 

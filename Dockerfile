@@ -14,7 +14,13 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 ARG SKIP_CAMOUFOX_FETCH=0
 ARG APP_VERSION=0.1.0
 ENV APP_VERSION=$APP_VERSION
-RUN if [ "$SKIP_CAMOUFOX_FETCH" = "0" ]; then camoufox fetch; fi
+# camoufox fetch calls api.github.com; unauthenticated builds hit 60 req/hr and 403.
+# Pass a token via BuildKit: --secret id=github_token,env=GITHUB_TOKEN (see publish-ghcr workflow).
+RUN --mount=type=secret,id=github_token,required=false \
+  if [ "$SKIP_CAMOUFOX_FETCH" = "0" ]; then \
+    if [ -f /run/secrets/github_token ]; then export GITHUB_TOKEN="$(cat /run/secrets/github_token)"; fi; \
+    camoufox fetch; \
+  fi
 
 COPY backend/ ./backend/
 WORKDIR /app/backend

@@ -1,9 +1,13 @@
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import List, Optional
 from uuid import UUID
 
+from app.utils.schedule import resolve_timezone
 from app.utils.time import utcnow_naive as _utcnow
 
 from app.api.deps import get_current_user, assert_not_dismissed
@@ -26,6 +30,43 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/applications", tags=["applications"])
+
+TODAY_FILTERS = {"applied", "naukri", "linkedin", "discovered"}
+
+
+def _user_today_window(user: User) -> tuple[datetime, datetime, str]:
+    tz_name = resolve_timezone((user.preferences or {}).get("scrape_timezone"))
+    tz = ZoneInfo(tz_name)
+    now_local = datetime.now(tz)
+    start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    end_local = start_local + timedelta(days=1)
+    start_utc = start_local.astimezone(timezone.utc).replace(tzinfo=None)
+    end_utc = end_local.astimezone(timezone.utc).replace(tzinfo=None)
+    return start_utc, end_utc, tz_name
+
+
+def _apply_today_filter(query, today_filter: Optional[str], start: datetime, end: datetime):
+    if not today_filter:
+        return query
+    key = today_filter.strip().lower()
+    if key not in TODAY_FILTERS:
+        raise HTTPException(status_code=400, detail="Invalid today filter")
+    if key == "discovered":
+        return query.where(
+            Application.status == ApplicationStatus.DISCOVERED,
+            Application.created_at >= start,
+            Application.created_at < end,
+        )
+    query = query.where(
+        Application.applied_at.is_not(None),
+        Application.applied_at >= start,
+        Application.applied_at < end,
+    )
+    if key == "naukri":
+        query = query.where(Job.source == "naukri")
+    elif key == "linkedin":
+        query = query.where(Job.source == "linkedin")
+    return query
 
 
 VALID_TRANSITIONS = {
@@ -70,6 +111,7 @@ async def list_applications(
     search: Optional[str] = Query(default=None),
     company: Optional[str] = Query(default=None),
     sort: Optional[str] = Query(default="updated"),
+    today: Optional[str] = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -97,6 +139,11 @@ async def list_applications(
     if company:
         c = f"%{company.strip()}%"
         base = base.where(Job.company.ilike(c))
+    if today:
+        start, end, _tz = _user_today_window(current_user)
+        base = _apply_today_filter(base, today, start, end)
+        if not (current_user.preferences or {}).get("show_archived"):
+            base = base.where(Application.status != ApplicationStatus.ARCHIVED)
 
     # Sorting
     if sort == "score":
@@ -142,6 +189,41 @@ async def list_applications(
     return ApplicationListResponse(
         applications=apps, total=total, page=page, page_size=page_size
     )
+
+
+@router.get("/today-stats")
+async def get_today_stats(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    start, end, tz_name = _user_today_window(current_user)
+    dismissed = select(DismissedJob.job_id).where(
+        DismissedJob.user_id == current_user.id
+    )
+    base = (
+        select(Application, Job)
+        .join(Job, Job.id == Application.job_id)
+        .where(
+            Application.user_id == current_user.id,
+            ~Application.job_id.in_(dismissed),
+        )
+    )
+    if not (current_user.preferences or {}).get("show_archived"):
+        base = base.where(Application.status != ApplicationStatus.ARCHIVED)
+
+    async def _count(today_filter: str) -> int:
+        q = _apply_today_filter(base, today_filter, start, end)
+        return int(await db.scalar(select(func.count()).select_from(q.subquery())) or 0)
+
+    return {
+        "timezone": tz_name,
+        "day_start": start.replace(tzinfo=timezone.utc).isoformat(),
+        "day_end": end.replace(tzinfo=timezone.utc).isoformat(),
+        "applied_today": await _count("applied"),
+        "naukri_applied_today": await _count("naukri"),
+        "linkedin_applied_today": await _count("linkedin"),
+        "discovered_today": await _count("discovered"),
+    }
 
 
 @router.get("/kanban", response_model=List[KanbanColumn])

@@ -58,17 +58,20 @@ import { ToastService } from '../../core/toast.service';
         <label class="flex items-center gap-2 mt-3 text-sm font-semibold" style="color:var(--jh-gray)">
           <input type="checkbox" class="!w-auto" [checked]="scrapeEnabled()" (change)="scrapeEnabled.set($any($event.target).checked)" /> Enabled
         </label>
-        <label class="block text-xs font-semibold mt-3" style="color:var(--jh-gray)">Times (comma-separated HH:MM, 24h)</label>
-        <input class="jh-input mt-1" [(ngModel)]="scrapeTimesStr" placeholder="08:00, 20:00">
         <label class="block text-xs font-semibold mt-3" style="color:var(--jh-gray)">Timezone</label>
         <select class="jh-input mt-1" [(ngModel)]="scrapeTimezone">
-          <option value="Asia/Kolkata">Asia/Kolkata</option>
-          <option value="Asia/Dubai">Asia/Dubai</option>
-          <option value="UTC">UTC</option>
-          <option value="Europe/London">Europe/London</option>
-          <option value="America/New_York">America/New_York</option>
-          <option value="America/Los_Angeles">America/Los_Angeles</option>
+          @for (z of timezones; track z) { <option [value]="z">{{ z }}</option> }
         </select>
+        <button type="button" class="jh-btn-ghost mt-2 !text-xs" (click)="useBrowserTimezone()">Use my timezone</button>
+        <label class="block text-xs font-semibold mt-3" style="color:var(--jh-gray)">Times in the timezone above (24h)</label>
+        @for (t of scrapeTimes; track $index; let i = $index) {
+          <div class="flex gap-2 mt-2 items-center">
+            <input class="jh-input" type="time" [ngModel]="scrapeTimes[i]" (ngModelChange)="setTime(i, $event)">
+            <button type="button" class="jh-btn-ghost !text-xs" (click)="removeTime(i)" [disabled]="scrapeTimes.length < 2">Remove</button>
+          </div>
+        }
+        <button type="button" class="jh-btn-ghost mt-2 !text-xs" (click)="addTime()">Add time</button>
+        <p class="text-xs mt-2" style="color:var(--jh-muted)">Saved as UTC so the schedule survives timezone changes: {{ utcPreview() }}</p>
         <div class="flex gap-2 mt-3">
           <button (click)="saveSchedule()" [disabled]="scheduleSaving()">{{ scheduleSaving() ? 'Saving…' : 'Save schedule' }}</button>
           @if (scheduleSaved()) { <span class="text-sm font-medium self-center" style="color:var(--jh-green)">Saved ✓ — next tick will honor it</span> }
@@ -141,7 +144,9 @@ export class SettingsComponent implements OnInit {
   activeTab=signal<'general'|'danger'>('general');
   dangerConfirm=signal<null|'jobs'|'jobsAndResume'>(null); dangerInput='';
   private initialTitle=''; private hasResume=false;
-  scrapeEnabled=signal(true); scrapeTimesStr='08:00, 20:00'; scrapeTimezone='Asia/Kolkata';
+  scrapeEnabled=signal(true); scrapeTimes: string[] = ['08:00', '20:00']; scrapeTimezone='Asia/Kolkata';
+  scrapeTimesUtc: string[] = [];
+  timezones = ['Asia/Kolkata','Asia/Dubai','UTC','Europe/London','Europe/Berlin','America/New_York','America/Chicago','America/Los_Angeles','Australia/Sydney','Asia/Singapore','Asia/Tokyo'];
   scheduleSaving=signal(false); scheduleSaved=signal(false); scheduleError=signal('');
 
   ngOnInit() {
@@ -158,7 +163,7 @@ export class SettingsComponent implements OnInit {
       if(u.is_admin) this.loadInvites();
     }});
     this.http.get<any>(`${APP.apiBase}/users/me/scrape-schedule`).subscribe({
-      next: s=>{ this.scrapeEnabled.set(s.enabled ?? true); this.scrapeTimesStr=(s.times||['08:00','20:00']).join(', '); this.scrapeTimezone=s.timezone||'Asia/Kolkata'; },
+      next: s=>{ this.scrapeEnabled.set(s.enabled ?? true); this.scrapeTimes=[...(s.times||['08:00','20:00'])]; this.scrapeTimezone=s.timezone||'Asia/Kolkata'; this.scrapeTimesUtc=[...(s.times_utc||[])]; if(!this.timezones.includes(this.scrapeTimezone)) this.timezones=[this.scrapeTimezone, ...this.timezones]; },
       error: ()=>{},
     });
   }
@@ -195,11 +200,24 @@ export class SettingsComponent implements OnInit {
     });
   }
 
+  setTime(i: number, value: string) { this.scrapeTimes[i] = value; }
+  addTime() { this.scrapeTimes = [...this.scrapeTimes, '09:00']; }
+  removeTime(i: number) { this.scrapeTimes = this.scrapeTimes.filter((_, idx) => idx !== i); }
+  useBrowserTimezone() {
+    const z = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (z && !this.timezones.includes(z)) this.timezones = [z, ...this.timezones];
+    this.scrapeTimezone = z || this.scrapeTimezone;
+  }
+  utcPreview(): string {
+    if (this.scrapeTimesUtc.length) return this.scrapeTimesUtc.join(', ') + ' UTC';
+    return 'computed on save';
+  }
+
   saveSchedule() {
     this.scheduleSaving.set(true); this.scheduleSaved.set(false); this.scheduleError.set('');
-    const times = this.scrapeTimesStr.split(',').map(s=>s.trim()).filter(Boolean);
-    this.http.put(`${APP.apiBase}/users/me/scrape-schedule`, { enabled: this.scrapeEnabled(), times, timezone: this.scrapeTimezone }).subscribe({
-      next: ()=>{ this.scheduleSaving.set(false); this.scheduleSaved.set(true); this.toast.success('Scrape schedule saved ✓'); },
+    const times = this.scrapeTimes.map(s => (s || '').trim()).filter(Boolean);
+    this.http.put<any>(`${APP.apiBase}/users/me/scrape-schedule`, { enabled: this.scrapeEnabled(), times, timezone: this.scrapeTimezone }).subscribe({
+      next: s=>{ this.scheduleSaving.set(false); this.scheduleSaved.set(true); this.scrapeTimes=[...(s.times||times)]; this.scrapeTimesUtc=[...(s.times_utc||[])]; this.toast.success('Scrape schedule saved ✓'); },
       error: err=>{ this.scheduleSaving.set(false); this.scheduleError.set(err.error?.detail || 'Could not save schedule'); this.toast.error('Could not save schedule'); },
     });
   }

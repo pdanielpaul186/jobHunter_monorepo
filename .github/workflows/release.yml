@@ -63,7 +63,7 @@ jobs:
           ZIP="${{ needs.meta.outputs.zip }}"
           git archive --format=zip --output="$ZIP" HEAD
           missing=0
-          for path in .env.example docker-compose.yml run.sh run.command run.ps1 Dockerfile init-pgvector.sql; do
+          for path in .env.example docker-compose.yml run.sh run.command run.ps1 update.sh update.ps1 Dockerfile init-pgvector.sql updater/Dockerfile updater/run-update.sh; do
             if ! unzip -Z1 "$ZIP" | grep -qx "$path"; then
               echo "Release zip missing required path: $path"
               missing=1

@@ -84,6 +84,25 @@ const NEXT_STATES: Record<string, string[]> = {
       </div>
     </div>
 
+    <div class="grid gap-3 grid-cols-2 lg:grid-cols-4 mb-4">
+      <button class="jh-card jh-stat text-center" [class.jh-stat-selected]="todayTab()==='applied'" (click)="toggleTodayTab('applied')">
+        <div class="jh-stat-num">{{ todayStats().applied_today }}</div>
+        <div class="jh-stat-label">Jobs applied today</div>
+      </button>
+      <button class="jh-card jh-stat text-center" [class.jh-stat-selected]="todayTab()==='naukri'" (click)="toggleTodayTab('naukri')">
+        <div class="jh-stat-num">{{ todayStats().naukri_applied_today }}</div>
+        <div class="jh-stat-label">Naukri jobs applied today</div>
+      </button>
+      <button class="jh-card jh-stat text-center" [class.jh-stat-selected]="todayTab()==='linkedin'" (click)="toggleTodayTab('linkedin')">
+        <div class="jh-stat-num">{{ todayStats().linkedin_applied_today }}</div>
+        <div class="jh-stat-label">LinkedIn jobs applied today</div>
+      </button>
+      <button class="jh-card jh-stat jh-stat-action text-center" [class.jh-stat-selected]="todayTab()==='discovered'" (click)="toggleTodayTab('discovered')">
+        <div class="jh-stat-num">{{ todayStats().discovered_today }}</div>
+        <div class="jh-stat-label">Jobs in discovered state today</div>
+      </button>
+    </div>
+
     @if (viewMode()==='kanban') {
       @if (loading()) {
         <div class="grid gap-3" [ngClass]="showArchived() ? 'lg:grid-cols-6' : 'lg:grid-cols-5'">
@@ -295,6 +314,15 @@ export class ApplicationsComponent implements OnInit {
   tableLoading = signal(false);
   timeline = signal<any[]>([]);
   timelineLoading = signal(false);
+  todayTab = signal<'applied'|'naukri'|'linkedin'|'discovered'|null>(null);
+  todayStats = signal({
+    applied_today: 0,
+    naukri_applied_today: 0,
+    linkedin_applied_today: 0,
+    discovered_today: 0,
+    day_start: '',
+    day_end: '',
+  });
 
   ngOnInit() {
     this.route.queryParams.subscribe(p => {
@@ -311,10 +339,52 @@ export class ApplicationsComponent implements OnInit {
   setView(m: 'kanban'|'table') { this.viewMode.set(m); localStorage.setItem('jh-app-view', m); if(m==='table') this.loadTable(1); else this.refresh(); }
   onSearchChange() { if(this.viewMode()==='table') this.loadTable(1); }
 
+  toggleTodayTab(tab: 'applied'|'naukri'|'linkedin'|'discovered') {
+    this.todayTab.set(this.todayTab() === tab ? null : tab);
+    if (this.viewMode() === 'table') this.loadTable(1);
+  }
+
+  parseUtc(value?: string | null): number {
+    if (!value) return NaN;
+    const raw = value.trim();
+    const hasZone = /Z$|[+-]\d{2}:\d{2}$/.test(raw);
+    return new Date(hasZone ? raw : `${raw}Z`).getTime();
+  }
+
+  inTodayWindow(value?: string | null): boolean {
+    if (!value) return false;
+    const start = this.todayStats().day_start;
+    const end = this.todayStats().day_end;
+    if (!start || !end) return false;
+    const t = this.parseUtc(value);
+    return t >= this.parseUtc(start) && t < this.parseUtc(end);
+  }
+
+  matchesTodayTab(a: any): boolean {
+    const tab = this.todayTab();
+    if (!tab) return true;
+    if (!this.showArchived() && a.status === 'archived') return false;
+    if (tab === 'discovered') return a.status === 'discovered' && this.inTodayWindow(a.created_at);
+    if (!this.inTodayWindow(a.applied_at)) return false;
+    if (tab === 'naukri') return a.job?.source === 'naukri';
+    if (tab === 'linkedin') return a.job?.source === 'linkedin';
+    return true;
+  }
+
   visibleKanban = computed(() => {
     const all = this.kanban();
-    if (this.showArchived()) return all;
-    return all.filter(c => c.status !== 'archived');
+    const cols = this.showArchived() ? all : all.filter(c => c.status !== 'archived');
+    if (!this.todayTab()) return cols;
+    return cols.map(col => {
+      const applications = (col.applications || []).filter((a: any) => this.matchesTodayTab(a));
+      const next: any = { ...col, applications, count: applications.length };
+      if (col.status === 'discovered') {
+        const sorted = [...applications].sort((x: any, y: any) => (y.score || 0) - (x.score || 0));
+        next.topApps = sorted.filter((a: any) => (a.score || 0) >= 70);
+        next.restApps = sorted.filter((a: any) => (a.score || 0) < 70);
+      }
+      return next;
+    });
   });
   hasArchivedJobs(): boolean { const c = this.kanban().find(x => x.status === 'archived'); return !!c && c.count > 0; }
   archivedCount(): number { return this.kanban().find(c => c.status === 'archived')?.count || 0; }
@@ -333,8 +403,9 @@ export class ApplicationsComponent implements OnInit {
 
   filterCards(list: any[]): any[] {
     const qq = this.q.trim().toLowerCase();
-    if (!qq) return list;
-    return list.filter((a:any) => `${a.job?.title} ${a.job?.company} ${a.job?.location}`.toLowerCase().includes(qq));
+    const scoped = (list || []).filter((a: any) => this.matchesTodayTab(a));
+    if (!qq) return scoped;
+    return scoped.filter((a:any) => `${a.job?.title} ${a.job?.company} ${a.job?.location}`.toLowerCase().includes(qq));
   }
 
   statusTitle(s: string) { return STATUS_TITLES[s] || s; }
@@ -381,6 +452,7 @@ export class ApplicationsComponent implements OnInit {
     if(this.tableStatus) params.status=this.tableStatus;
     if(this.tableCompany) params.company=this.tableCompany;
     if(this.q.trim()) params.search=this.q.trim();
+    if(this.todayTab()) params.today=this.todayTab();
     // hide archived in table unless explicitly filtered or showArchived
     if(!this.tableStatus && !this.showArchived()) {
       // client filter after fetch — easier: fetch all and filter, but we rely on API to exclude archived by not requesting it
@@ -407,8 +479,23 @@ export class ApplicationsComponent implements OnInit {
     });
   }
 
+  loadTodayStats() {
+    this.http.get<any>(`${APP.apiBase}/applications/today-stats`).subscribe({
+      next: s => this.todayStats.set({
+        applied_today: s?.applied_today || 0,
+        naukri_applied_today: s?.naukri_applied_today || 0,
+        linkedin_applied_today: s?.linkedin_applied_today || 0,
+        discovered_today: s?.discovered_today || 0,
+        day_start: s?.day_start || '',
+        day_end: s?.day_end || '',
+      }),
+      error: () => {},
+    });
+  }
+
   refresh() {
     this.loading.set(true);
+    this.loadTodayStats();
     this.http.get<any[]>(`${APP.apiBase}/applications/kanban`).subscribe({
       next: k => {
         for (const col of k||[]) if (col.status==='discovered') {

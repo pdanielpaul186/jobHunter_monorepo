@@ -97,7 +97,15 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
             <p class="text-sm mt-2" style="color:var(--jh-gray)">Ready by <strong>{{ p.deadline_hhmm }}</strong> daily ({{ tz() }}): starts <strong>{{ utc(p.start) | date:'short' }}</strong> (≈{{ p.total_estimate_secs }}s + {{ p.buffer_secs }}s buffer). @if(p.late_start){<span style="color:var(--jh-amber)">Starts ASAP.</span>}</p>
           }
         } @else {
-          <p class="text-sm mt-2" style="color:var(--jh-gray)">Cron mode — runs at hours: <strong>{{ s.cron_hours }}</strong>. Set SCRAPE_DEADLINE (HH:MM) to switch to ready-by scheduling.</p>
+          <p class="text-sm mt-2" style="color:var(--jh-gray)">
+            @if (s.enabled === false) { Schedule paused. }
+            @else {
+              Your scrape times: <strong>{{ (s.times || []).join(', ') || '—' }}</strong>
+              ({{ s.timezone || tz() }}).
+              Stored in UTC: <strong>{{ (s.times_utc || []).join(', ') || '—' }}</strong>.
+              Change times in Settings.
+            }
+          </p>
         }
       } @else { <p class="text-sm mt-2" style="color:var(--jh-muted)">Loading schedule…</p> }
     </div>

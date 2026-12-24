@@ -3,8 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="JobHunter documentation — local Docker setup, architecture, configuration, and updates." />
+    <meta name="description" content="JobHunter documentation — local Docker setup, architecture, configuration, and updates for the self-hosted job tracker." />
     <title>Documentation — JobHunter</title>
+    <link rel="canonical" href="https://job-hunter-2n18.onrender.com/docs.html" />
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+    <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="JobHunter" />
+    <meta property="og:url" content="https://job-hunter-2n18.onrender.com/docs.html" />
+    <meta property="og:title" content="Documentation — JobHunter" />
+    <meta property="og:description" content="JobHunter documentation — local Docker setup, architecture, configuration, and updates." />
+    <meta property="og:image" content="https://job-hunter-2n18.onrender.com/assets/og-preview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Documentation — JobHunter" />
+    <meta name="twitter:image" content="https://job-hunter-2n18.onrender.com/assets/og-preview.png" />
     <script>
       (function () {
         try {
@@ -21,7 +33,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="css/site.css" />
     <link rel="stylesheet" href="css/docs.css" />
-    <script src="js/theme.js"></script>
+    <script src="js/theme.js" defer></script>
   </head>
   <body>
     <header class="navbar docs-nav-tabs">
@@ -218,11 +230,20 @@
             <li><code>GET/PUT /users/me/scrape-schedule</code></li>
             <li><code>POST /cron/tick</code> — header <code>X-Cron-Secret</code> (worker / external cron)</li>
             <li><code>GET /health</code> — database and model reachability</li>
+            <li><code>GET /updates/status</code> — current build vs latest GitHub release</li>
+            <li><code>POST /updates/apply</code> — admin starts the in-app updater container</li>
+            <li><code>GET /updates/progress</code> — updater state while containers are replaced</li>
           </ul>
         </section>
 
         <section id="updates">
           <h2>Updates (GHCR)</h2>
+          <p>
+            After login, JobHunter checks GitHub Releases and shows a banner when a newer build exists.
+            An admin can click <strong>Update now</strong>. The API reads the running Compose project from
+            Docker, starts a temporary updater container, keeps the current app serving until the new
+            build is healthy, then replaces backend/worker/frontend and removes the updater.
+          </p>
           <p>
             To upgrade app code without rebuilding on your machine. Private GHCR packages require
             <code>docker login ghcr.io</code> (PAT with <code>read:packages</code>).
@@ -343,6 +364,7 @@ docker compose up -d --no-build backend worker frontend</code></pre>
     </footer>
 
     <script src="js/releases.js" defer></script>
+    <script src="js/docs.js" defer></script>
     <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
   </body>
 </html>

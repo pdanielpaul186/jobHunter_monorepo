@@ -66,6 +66,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-0.1.0}
+    image: ghcr.io/pdanielpaul186/jobhunter-monorepo/backend:${JOBHUNTER_IMAGE_TAG:-local}
     container_name: jobhunter-backend
     env_file:
       - .env
@@ -79,8 +82,13 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMe_Admin123!}
       ADMIN_NAME: ${ADMIN_NAME:-Administrator}
+      JOBHUNTER_IMAGE_TAG: ${JOBHUNTER_IMAGE_TAG:-local}
+      JOBHUNTER_IN_DOCKER: "1"
     ports:
       - "8000:8000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./.jobhunter-update:/update-status
     depends_on:
       postgres:
         condition: service_healthy
@@ -119,6 +127,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+    image: ghcr.io/pdanielpaul186/jobhunter-monorepo/frontend:${JOBHUNTER_IMAGE_TAG:-local}
     container_name: jobhunter-frontend
     ports:
       - "8080:80"
@@ -126,6 +135,21 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+
+  updater:
+    profiles: ["update"]
+    build:
+      context: .
+      dockerfile: updater/Dockerfile
+    image: jobhunter-updater:local
+    container_name: jobhunter-updater
+    working_dir: /project
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/project
+    # The API starts this image with the host project path mounted onto itself
+    # so Compose bind mounts resolve correctly on Docker Desktop.
+    restart: "no"
 
 volumes:
   postgres_data:

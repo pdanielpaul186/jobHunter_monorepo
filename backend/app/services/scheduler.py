@@ -169,12 +169,13 @@ async def shutdown_scheduler():
 
 def _is_user_due(user, now_utc: datetime) -> bool:
     from zoneinfo import ZoneInfo
+    from app.utils.schedule import clean_times, resolve_timezone
 
     prefs = user.preferences or {}
     if not prefs.get("scrape_enabled", True):
         return False
-    times = prefs.get("scrape_times") or ["08:00", "20:00"]
-    tz_str = (
+    times = clean_times(prefs.get("scrape_times")) or ["08:00", "20:00"]
+    tz_str = resolve_timezone(
         prefs.get("scrape_timezone")
         or getattr(settings, "SCHEDULER_TIMEZONE", "Asia/Kolkata")
         or "UTC"
@@ -189,21 +190,19 @@ def _is_user_due(user, now_utc: datetime) -> bool:
     if now_utc.tzinfo is None:
         now_utc = now_utc.replace(tzinfo=timezone.utc)
     now_local = now_utc.astimezone(tz)
+    last = user.last_scrape_trigger_at
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
     for tm in times:
         try:
             h, m = map(int, str(tm).strip().split(":"))
             scheduled = now_local.replace(hour=h, minute=m, second=0, microsecond=0)
-            diff_min = (now_local - scheduled).total_seconds() / 60
-            if 0 <= diff_min < 15:
-                if user.last_scrape_trigger_at:
-                    last = user.last_scrape_trigger_at
-                    if last.tzinfo is None:
-                        last = last.replace(tzinfo=timezone.utc)
+            # Catch up for the rest of the local day. Worker ticks sleep after
+            # each run, so a 15-minute window can be skipped when a tick is late.
+            if now_local >= scheduled:
+                if last is not None:
                     last_local = last.astimezone(tz)
-                    if (
-                        last_local.date() == now_local.date()
-                        and last_local.strftime("%H:%M") == f"{h:02d}:{m:02d}"
-                    ):
+                    if last_local >= scheduled:
                         continue
                 return True
         except Exception:

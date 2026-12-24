@@ -245,7 +245,7 @@ curl -s http://127.0.0.1:8000/api/v1/applications/$APP_ID/history -H "Authorizat
 | `422 Invalid email` (`admin@local.test`) | pydantic `EmailStr` rejects `.test` TLD | Use `admin@example.com` / `admin@local.example.com` |
 | `ollama: unhealthy` / `404` on `/api/tags` | models not pulled | `docker exec jobhunter-ollama ollama pull nomic-embed-text` (repeat for `phi3:mini`, `llama3.2:3b`) |
 | `No jobs` after scrape | rate-limited / frozen | `/processes` shows `FROZEN` → wait 1h or `POST /jobs/scrape/trigger?force=true` as admin |
-| `Frontend blank` | nginx not proxying | `docker compose logs frontend` → check `nginx.conf` `proxy_pass http://backend:8000` and `docker ps` frontend `Up` |
+| `Frontend blank` | stale Safari cache or nginx not proxying | Hard-refresh, then `docker compose logs frontend`. Missing `.js` files must 404; `/api` must proxy to `backend:8000`. |
 | `worker: no users due` | no schedule match | `GET /users/me/scrape-schedule` → set `08:00,20:00` + check `docker exec jobhunter-worker python worker.py --once` |
 
 ---

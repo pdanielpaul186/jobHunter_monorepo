@@ -10,10 +10,16 @@ from fastapi import (
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, text
-from typing import List, Optional
+from typing import List, Optional, Deque, Dict, Tuple
 from uuid import UUID
 from datetime import timedelta
+from collections import defaultdict, deque
+from time import monotonic
+import asyncio
 import structlog
+
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import (
     get_current_user,
@@ -42,6 +48,8 @@ from app.schemas import (
     JobScoreResponse,
     ScraperRunResponse,
     ScraperStatusResponse,
+    BulkDismissRequest,
+    BulkDismissResponse,
 )
 from app.config import get_settings
 from app import constants as C
@@ -311,6 +319,136 @@ async def export_jobs_excel(
     )
 
 
+DismissOutcome = str  # dismissed | already_dismissed | engaged | not_found
+
+_BULK_DISMISS_RATE_LIMIT = 12
+_BULK_DISMISS_RATE_WINDOW_SEC = 60.0
+_bulk_dismiss_rate_lock = asyncio.Lock()
+_bulk_dismiss_rate_hits: Dict[UUID, Deque[float]] = defaultdict(deque)
+
+
+async def _enforce_bulk_dismiss_rate_limit(user_id: UUID) -> None:
+    """Per-user cap on bulk dismiss API calls (in-process; sufficient for single-node deploys)."""
+    now = monotonic()
+    async with _bulk_dismiss_rate_lock:
+        hits = _bulk_dismiss_rate_hits[user_id]
+        while hits and now - hits[0] > _BULK_DISMISS_RATE_WINDOW_SEC:
+            hits.popleft()
+        if len(hits) >= _BULK_DISMISS_RATE_LIMIT:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many bulk dismiss requests. Try again in a moment.",
+            )
+        hits.append(now)
+
+
+async def _clear_stale_discovered_applications(
+    db: AsyncSession, user_id: UUID, job_id: UUID
+) -> bool:
+    """Drop orphan discovered board rows for a dismissed/hidden job."""
+    stale = await db.execute(
+        select(Application).where(
+            Application.user_id == user_id,
+            Application.job_id == job_id,
+            Application.status == ApplicationStatus.DISCOVERED,
+        )
+    )
+    deleted_any = False
+    for app in stale.scalars().all():
+        await db.delete(app)
+        deleted_any = True
+    return deleted_any
+
+
+async def _dismiss_job_for_user(
+    db: AsyncSession, user_id: UUID, job_id: UUID
+) -> Tuple[DismissOutcome, bool]:
+    """Hide a job for one user without committing. Second value: session has writes."""
+    job = await db.execute(select(Job).where(Job.id == job_id))
+    if not job.scalar_one_or_none():
+        return "not_found", False
+    tracked = await db.execute(
+        select(Application).where(
+            Application.user_id == user_id,
+            Application.job_id == job_id,
+            Application.status.notin_(
+                [ApplicationStatus.DISCOVERED, ApplicationStatus.ARCHIVED]
+            ),
+        )
+    )
+    if tracked.scalar_one_or_none() is not None:
+        return "engaged", False
+    insert_row = await db.execute(
+        pg_insert(DismissedJob)
+        .values(user_id=user_id, job_id=job_id)
+        .on_conflict_do_nothing(constraint="uq_dismissed_user_job")
+        .returning(DismissedJob.id)
+    )
+    inserted = insert_row.scalar_one_or_none() is not None
+    cleaned = await _clear_stale_discovered_applications(db, user_id, job_id)
+    session_dirty = inserted or cleaned
+    if inserted:
+        return "dismissed", session_dirty
+    return "already_dismissed", session_dirty
+
+
+async def _commit_dismiss_session(db: AsyncSession) -> None:
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Dismiss conflict — retry the request.",
+        )
+
+
+@router.post("/bulk-dismiss", response_model=BulkDismissResponse)
+async def bulk_dismiss_jobs(
+    body: BulkDismissRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Dismiss multiple jobs in one request (max 100 IDs per call)."""
+    await _enforce_bulk_dismiss_rate_limit(current_user.id)
+    seen: set[UUID] = set()
+    job_ids: List[UUID] = []
+    for job_id in body.job_ids:
+        if job_id in seen:
+            continue
+        seen.add(job_id)
+        job_ids.append(job_id)
+
+    dismissed_ids: List[UUID] = []
+    skipped_engaged: List[UUID] = []
+    skipped_missing_count = 0
+    skipped_already: List[UUID] = []
+    needs_commit = False
+    for job_id in job_ids:
+        outcome, session_dirty = await _dismiss_job_for_user(
+            db, current_user.id, job_id
+        )
+        if session_dirty:
+            needs_commit = True
+        if outcome == "dismissed":
+            dismissed_ids.append(job_id)
+        elif outcome == "engaged":
+            skipped_engaged.append(job_id)
+        elif outcome == "not_found":
+            skipped_missing_count += 1
+        elif outcome == "already_dismissed":
+            skipped_already.append(job_id)
+    if needs_commit:
+        await _commit_dismiss_session(db)
+    return BulkDismissResponse(
+        dismissed=len(dismissed_ids),
+        dismissed_ids=dismissed_ids,
+        skipped_engaged=skipped_engaged,
+        skipped_missing_count=skipped_missing_count,
+        skipped_already=skipped_already,
+    )
+
+
 @router.get("/{job_id}", response_model=JobWithScore)
 async def get_job(
     job_id: UUID,
@@ -349,41 +487,16 @@ async def dismiss_job(
     engaged — applied/interview/rejected/offered — dismissal is refused so a
     tracked job can never vanish by accident; move or archive it instead.
     """
-    job = await db.execute(select(Job).where(Job.id == job_id))
-    if not job.scalar_one_or_none():
+    outcome, session_dirty = await _dismiss_job_for_user(db, current_user.id, job_id)
+    if outcome == "not_found":
         raise HTTPException(status_code=404, detail="Job not found")
-    tracked = await db.execute(
-        select(Application).where(
-            Application.user_id == current_user.id,
-            Application.job_id == job_id,
-            Application.status.notin_(
-                [ApplicationStatus.DISCOVERED, ApplicationStatus.ARCHIVED]
-            ),
-        )
-    )
-    if tracked.scalar_one_or_none() is not None:
+    if outcome == "engaged":
         raise HTTPException(
             status_code=400,
             detail="You've engaged this job beyond discovery — move or archive it on the board instead of dismissing.",
         )
-    existing = await db.execute(
-        select(DismissedJob).where(
-            DismissedJob.user_id == current_user.id, DismissedJob.job_id == job_id
-        )
-    )
-    if existing.scalar_one_or_none() is None:
-        db.add(DismissedJob(user_id=current_user.id, job_id=job_id))
-        # Clear its undiscovered board presence too — no orphan rows
-        stale = await db.execute(
-            select(Application).where(
-                Application.user_id == current_user.id,
-                Application.job_id == job_id,
-                Application.status == ApplicationStatus.DISCOVERED,
-            )
-        )
-        for app in stale.scalars().all():
-            await db.delete(app)
-        await db.commit()
+    if session_dirty:
+        await _commit_dismiss_session(db)
 
 
 @router.delete("/{job_id}/dismiss", status_code=status.HTTP_204_NO_CONTENT)

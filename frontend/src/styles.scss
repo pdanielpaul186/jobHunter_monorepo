@@ -135,10 +135,46 @@ button[mat-button], button[mat-raised-button] { width: auto; }
   align-items: center;
   justify-content: center;
 }
+.jh-btn-primary {
+  background: var(--jh-blue);
+  color: #fff;
+  border: none;
+  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.3);
+}
+.jh-btn-primary:hover:not(:disabled) {
+  background: var(--jh-blue-dark);
+  color: #fff;
+}
+.jh-btn-primary:disabled {
+  opacity: 1;
+  cursor: default;
+  background: var(--jh-card);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-line);
+  box-shadow: none;
+}
 .jh-btn-ghost { background: transparent; color: var(--jh-gray); box-shadow: none; border: 1px solid var(--jh-line); }
 .jh-btn-ghost:hover:not(:disabled) { background: var(--jh-blue-soft); color: var(--jh-blue); border-color: var(--jh-blue); }
-.jh-btn-danger { background: var(--jh-red); box-shadow: 0 1px 2px rgba(225, 29, 72, 0.3); }
-.jh-btn-danger:hover:not(:disabled) { background: #be123c; }
+.jh-btn-danger { background: var(--jh-red); color: #fff; box-shadow: 0 1px 2px rgba(225, 29, 72, 0.3); border: none; }
+.jh-btn-danger:hover:not(:disabled) { background: #be123c; color: #fff; }
+/* Review toolbar: readable in light mode without relying on hover */
+.jh-review-tool-btn {
+  padding: 0.35rem 0.8rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--jh-ink);
+  background: var(--jh-card);
+}
+.jh-review-tool-btn:hover:not(:disabled) { color: var(--jh-blue); }
+.jh-review-tool-btn:disabled {
+  opacity: 0.65;
+  color: var(--jh-muted);
+  background: var(--jh-bg);
+}
+.jh-review-link-btn {
+  color: var(--jh-ink);
+  font-weight: 600;
+}
 select { width: auto; min-width: 0; }
 
 .jh-app-card {

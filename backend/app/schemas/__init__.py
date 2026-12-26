@@ -224,6 +224,18 @@ class JobListResponse(BaseModel):
     page_size: int
 
 
+class BulkDismissRequest(BaseModel):
+    job_ids: List[UUID] = Field(..., min_length=1, max_length=100)
+
+
+class BulkDismissResponse(BaseModel):
+    dismissed: int
+    dismissed_ids: List[UUID] = []
+    skipped_engaged: List[UUID] = []
+    skipped_missing_count: int = 0
+    skipped_already: List[UUID] = []
+
+
 # Application
 class ApplicationCreate(BaseModel):
     job_id: UUID

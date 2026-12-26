@@ -11,7 +11,7 @@ import { ToastService } from '../../core/toast.service';
   imports: [CommonModule],
   template: `
   <div class="jh-page max-w-3xl">
-    <button class="jh-btn-ghost !px-3 !py-1.5 text-sm mb-4" (click)="back()">← Back</button>
+    <button type="button" class="jh-btn-ghost jh-review-tool-btn !px-3 !py-1.5 text-sm mb-4" (click)="back()">← Back</button>
     @if (loading()) {
       <div class="jh-card"><div class="jh-skeleton h-6 w-2/3"></div><div class="jh-skeleton h-4 mt-3"></div><div class="jh-skeleton h-24 mt-4"></div></div>
     } @else if (job()) {
@@ -78,9 +78,16 @@ import { ToastService } from '../../core/toast.service';
       </div>
 
       <div class="grid gap-2 max-w-2xl" [ngClass]="canMarkApplied() ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'">
-        <button type="button" class="jh-btn-bar" (click)="track()" [disabled]="tracked() || applying()">{{ tracked() ? 'Tracked ✓' : 'Track this job' }}</button>
+        <button type="button" class="jh-btn-bar jh-btn-primary" (click)="track()" [disabled]="tracked() || applying()">{{ tracked() ? 'Tracked ✓' : 'Track this job' }}</button>
         @if (canMarkApplied()) {
-          <button type="button" class="jh-btn-bar" (click)="markApplied()" [disabled]="applying()">{{ applicationStatus() === 'applied' ? 'Applied ✓' : 'Mark applied ✓' }}</button>
+          <button
+            type="button"
+            class="jh-btn-bar jh-btn-primary"
+            (click)="markApplied()"
+            [disabled]="applicationStatus() === 'applied' || applying()"
+          >
+            {{ applicationStatus() === 'applied' ? 'Applied ✓' : 'Mark applied ✓' }}
+          </button>
         }
         <button type="button" class="jh-btn-bar jh-btn-danger" (click)="dismiss()" [disabled]="applying()">Dismiss ✕</button>
       </div>
@@ -217,7 +224,11 @@ export class JobDetailComponent implements OnInit {
   dismiss() {
     this.http.post(`${APP.apiBase}/jobs/${this.job().id}/dismiss`, {}).subscribe({
       next: () => { this.toast.success('Dismissed ✓'); this.router.navigate(['/dashboard']); },
-      error: err => { this.msg.set(err.error?.detail || 'Could not dismiss.'); this.toast.error('Could not dismiss.'); },
+      error: err => {
+        const detail = err.error?.detail || 'Could not dismiss.';
+        this.msg.set(detail);
+        this.toast.error(err.status === 409 ? 'Dismiss conflict — refresh and retry.' : detail);
+      },
     });
   }
 }

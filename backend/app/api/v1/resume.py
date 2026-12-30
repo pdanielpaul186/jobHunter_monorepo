@@ -13,7 +13,6 @@ from fastapi import (
     Query,
     BackgroundTasks,
 )
-from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -23,19 +22,7 @@ from uuid import UUID, uuid4
 from app.api.deps import get_current_user, assert_not_dismissed
 from app.database.session import AsyncSessionLocal, get_db
 from app.database.models import ResumeVersion, User, Job
-from app.schemas import (
-    ResumeUploadResponse,
-    ResumeVersionCreate,
-    ResumeVersionResponse,
-    ResumeTextResponse,
-    ResumeAtsReportResponse,
-)
-from app.utils.resume_text import (
-    require_resume_text,
-    resume_text_preview,
-    sync_profile_skills_in_resume_text,
-    user_has_resume_text,
-)
+from app.schemas import ResumeUploadResponse, ResumeVersionCreate, ResumeVersionResponse
 from app.agents.resume_builder.adapter import tailor_resume
 from app import constants as C
 from app.agents.resume_builder.formatter import generate_pdf_docx
@@ -59,40 +46,6 @@ class UploadTaskStatus(BaseModel):
 
 # In-memory upload tasks (single worker, local setup)
 _upload_tasks: Dict[str, UploadTaskStatus] = {}
-_upload_task_owners: Dict[str, str] = {}
-_preview_pdf_locks: Dict[str, asyncio.Lock] = {}
-_preview_pdf_registry_lock = asyncio.Lock()
-
-
-def _upload_task_for_user(task_id: str, user: User) -> UploadTaskStatus:
-    if _upload_task_owners.get(task_id) != str(user.id):
-        raise HTTPException(status_code=404, detail="Upload task not found")
-    task = _upload_tasks.get(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Upload task not found")
-    return task
-
-
-def _purge_stale_upload_tasks() -> None:
-    """Drop finished or ancient upload tasks to bound in-memory growth."""
-    now = time.time()
-    stale: List[str] = []
-    for tid, task in _upload_tasks.items():
-        started = task.started_at or now
-        age = now - started
-        if task.status in ("done", "failed") and age > C.UPLOAD_TASK_TERMINAL_TTL_SECS:
-            stale.append(tid)
-        elif age > C.UPLOAD_TASK_MAX_TTL_SECS:
-            stale.append(tid)
-    for tid in stale:
-        _upload_tasks.pop(tid, None)
-        _upload_task_owners.pop(tid, None)
-
-
-async def _preview_lock(user_id: UUID) -> asyncio.Lock:
-    key = str(user_id)
-    async with _preview_pdf_registry_lock:
-        return _preview_pdf_locks.setdefault(key, asyncio.Lock())
 
 
 @router.post("/upload", status_code=status.HTTP_202_ACCEPTED)
@@ -123,7 +76,6 @@ async def upload_resume(
         os.unlink(tmp_path)
         raise HTTPException(status_code=400, detail=f"Could not read file: {e}")
 
-    _purge_stale_upload_tasks()
     task_id = uuid4()
     _upload_tasks[str(task_id)] = UploadTaskStatus(
         task_id=task_id,
@@ -132,7 +84,6 @@ async def upload_resume(
         progress_pct=5,
         started_at=time.time(),
     )
-    _upload_task_owners[str(task_id)] = str(current_user.id)
     background_tasks.add_task(
         _process_upload, str(task_id), str(current_user.id), parsed_text, tmp_path
     )
@@ -144,7 +95,10 @@ async def upload_status(
     task_id: UUID,
     current_user: User = Depends(get_current_user),
 ):
-    return _upload_task_for_user(str(task_id), current_user)
+    task = _upload_tasks.get(str(task_id))
+    if not task:
+        raise HTTPException(status_code=404, detail="Upload task not found")
+    return task
 
 
 @router.get("/upload-progress/{task_id}")
@@ -158,10 +112,10 @@ async def upload_progress(
     from app.api.deps import get_user_from_access_token
     import json as _json
 
-    user = await get_user_from_access_token(token, db) if token else None
-    if not user:
+    if not token or not await get_user_from_access_token(token, db):
         raise HTTPException(status_code=401, detail="Not authenticated")
-    _upload_task_for_user(str(task_id), user)
+    if str(task_id) not in _upload_tasks:
+        raise HTTPException(status_code=404, detail="Upload task not found")
 
     async def gen():
         while True:
@@ -219,6 +173,7 @@ async def _process_upload(task_id: str, user_id: str, parsed_text: str, tmp_path
         async with AsyncSessionLocal() as db:
             result = await db.execute(select(User).where(User.id == UUID(user_id)))
             user = result.scalar_one()
+            user.resume_text = parsed_text
             merged = merge_skills(user.skills, extracted_skills)
             added = [
                 s
@@ -226,7 +181,6 @@ async def _process_upload(task_id: str, user_id: str, parsed_text: str, tmp_path
                 if s.lower() not in {str(x).lower() for x in (user.skills or [])}
             ]
             user.skills = merged
-            user.resume_text = sync_profile_skills_in_resume_text(parsed_text, merged)
             prefs = dict(user.preferences or {})
             if current_title:
                 prefs["current_title"] = current_title
@@ -259,7 +213,6 @@ async def _process_upload(task_id: str, user_id: str, parsed_text: str, tmp_path
             os.unlink(tmp_path)
         except OSError:
             pass
-        _purge_stale_upload_tasks()
 
 
 async def _parse_pdf(filepath: str) -> str:
@@ -310,93 +263,6 @@ def _generate_suggestions(skills: list, text: str) -> List[str]:
     return suggestions
 
 
-def _preview_pdf_path(user: User):
-    from app.agents.resume_builder.formatter import OUTPUT_DIR
-
-    return OUTPUT_DIR / f"preview_{user.id}.pdf"
-
-
-async def _ensure_preview_pdf(current_user: User, *, refresh: bool = False):
-    from app.agents.resume_builder.source_resume import build_source_resume_data
-    from app.agents.resume_builder.formatter import generate_pdf
-    from app.config import get_settings
-
-    path = _preview_pdf_path(current_user)
-    lock = await _preview_lock(current_user.id)
-    async with lock:
-        if not refresh and path.is_file():
-            return path
-        settings = get_settings()
-        data = build_source_resume_data(current_user)
-        await generate_pdf(data, settings.DEFAULT_RESUME_TEMPLATE, filename=path.name)
-        if not path.is_file():
-            raise HTTPException(status_code=500, detail="Could not generate preview PDF")
-        return path
-
-
-@router.get("/preview")
-async def preview_master_resume(
-    current_user: User = Depends(get_current_user),
-    refresh: bool = Query(
-        False,
-        description="Regenerate PDF (default: reuse cached preview file if present)",
-    ),
-):
-    """ATS-oriented PDF preview (selectable text, single-column layout)."""
-    require_resume_text(current_user)
-    path = await _ensure_preview_pdf(current_user, refresh=refresh)
-    return FileResponse(
-        path,
-        media_type="application/pdf",
-        filename="jobhunter-resume-preview.pdf",
-        headers={"Cache-Control": "no-store"},
-    )
-
-
-@router.get("/preview/ats-report", response_model=ResumeAtsReportResponse)
-async def preview_ats_report(
-    current_user: User = Depends(get_current_user),
-):
-    """Heuristic ATS score from text extracted from the generated preview PDF."""
-    require_resume_text(current_user)
-    from app.agents.resume_builder.ats_score import score_ats_pdf
-
-    path = _preview_pdf_path(current_user)
-    if not path.is_file():
-        path = await _ensure_preview_pdf(current_user, refresh=True)
-    report = score_ats_pdf(path)
-    return ResumeAtsReportResponse(**report.to_dict())
-
-
-@router.get("/text", response_model=ResumeTextResponse)
-async def get_resume_text(
-    current_user: User = Depends(get_current_user),
-    full: bool = Query(False, description="Return full resume_text when true"),
-):
-    """Preview or full canonical resume text stored from upload (no file on disk)."""
-    from app.utils.resume_text import uploaded_resume_body
-
-    if not user_has_resume_text(current_user):
-        return ResumeTextResponse(has_resume_text=False)
-    upload_body = uploaded_resume_body(current_user.resume_text).strip()
-    stored = (current_user.resume_text or "").strip()
-    preview, count, truncated = resume_text_preview(upload_body, full=False)
-    if full:
-        return ResumeTextResponse(
-            has_resume_text=True,
-            preview=preview,
-            text=stored,
-            char_count=len(stored),
-            truncated=truncated,
-        )
-    return ResumeTextResponse(
-        has_resume_text=True,
-        preview=preview,
-        char_count=count,
-        truncated=truncated,
-    )
-
-
 @router.post("/generate", response_model=ResumeVersionResponse)
 async def generate_resume(
     data: ResumeVersionCreate,
@@ -404,7 +270,6 @@ async def generate_resume(
     db: AsyncSession = Depends(get_db),
 ):
     """Generate tailored resume for a job."""
-    require_resume_text(current_user)
     # Get job
     job_result = await db.execute(select(Job).where(Job.id == data.job_id))
     job = job_result.scalar_one_or_none()

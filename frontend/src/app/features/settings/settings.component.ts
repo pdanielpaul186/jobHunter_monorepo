@@ -157,7 +157,7 @@ export class SettingsComponent implements OnInit {
       this.threshold=u.preferences?.score_threshold??70;
       this.locationsStr=(u.preferences?.locations||[]).join(', ');
       this.showArchived=!!u.preferences?.show_archived;
-      this.hasResume=!!u.has_resume_text;
+      this.hasResume=!!(u.resume_text || (u.skills||[]).length);
       this.titleSource.set(!this.currentTitle ? 'none' : (this.hasResume && this.currentTitle===this.initialTitle ? 'resume' : 'manual'));
       this.isAdmin.set(!!u.is_admin);
       if(u.is_admin) this.loadInvites();

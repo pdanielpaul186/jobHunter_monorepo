@@ -496,25 +496,17 @@ async def generate_tailored_resume(
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    from app.utils.resume_text import require_resume_text
-
-    require_resume_text(current_user)
-
     # Trigger resume generation (async task in real impl)
     from app.agents.resume_builder.adapter import tailor_resume
     from app.agents.resume_builder.formatter import generate_pdf_docx
 
-    from app.config import get_settings
-
     tailored_content = await tailor_resume(current_user, job, db)
-    pdf_path, docx_path = await generate_pdf_docx(
-        tailored_content, get_settings().DEFAULT_RESUME_TEMPLATE
-    )
+    pdf_path, docx_path = await generate_pdf_docx(tailored_content, "modern")
 
     resume_version = ResumeVersion(
         user_id=current_user.id,
         content=tailored_content,
-        template_name=get_settings().DEFAULT_RESUME_TEMPLATE,
+        template_name="modern",
         pdf_url=pdf_path,
         docx_url=docx_path,
         generated_for_job_id=job.id,

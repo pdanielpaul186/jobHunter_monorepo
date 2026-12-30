@@ -39,7 +39,7 @@ from app.utils.resume_text import (
 from app.agents.resume_builder.adapter import tailor_resume
 from app import constants as C
 from app.agents.resume_builder.formatter import generate_pdf_docx
-from app.utils.skills import merge_skills
+from app.utils.skills import infer_auto_primary_skills, merge_skills, prune_language_skills
 import structlog
 
 logger = structlog.get_logger()
@@ -219,7 +219,13 @@ async def _process_upload(task_id: str, user_id: str, parsed_text: str, tmp_path
         async with AsyncSessionLocal() as db:
             result = await db.execute(select(User).where(User.id == UUID(user_id)))
             user = result.scalar_one()
+            prefs = dict(user.preferences or {})
             merged = merge_skills(user.skills, extracted_skills)
+            merged = prune_language_skills(
+                merged,
+                parsed_text,
+                primary_skills=prefs.get("primary_skills"),
+            )
             added = [
                 s
                 for s in merged
@@ -227,9 +233,21 @@ async def _process_upload(task_id: str, user_id: str, parsed_text: str, tmp_path
             ]
             user.skills = merged
             user.resume_text = sync_profile_skills_in_resume_text(parsed_text, merged)
-            prefs = dict(user.preferences or {})
             if current_title:
                 prefs["current_title"] = current_title
+            if not prefs.get("primary_skills_opt_out"):
+                primaries = prefs.get("primary_skills") or []
+                if not primaries:
+                    auto = infer_auto_primary_skills(merged, parsed_text, existing=[])
+                    if auto:
+                        prefs["primary_skills"] = auto
+                        prefs["primary_skills_opt_out"] = False
+                elif len(primaries) < C.AUTO_PRIMARY_SKILLS_MIN:
+                    auto = infer_auto_primary_skills(
+                        merged, parsed_text, existing=primaries
+                    )
+                    if len(auto) > len(primaries):
+                        prefs["primary_skills"] = auto
             if experience:
                 prefs["experience"] = experience
             from app.utils.seniority import estimate_experience_years

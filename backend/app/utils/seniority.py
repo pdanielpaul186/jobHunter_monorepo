@@ -33,6 +33,15 @@ _YEARS_RANGE_RE = re.compile(
     r"(\d{1,2})\s*[-–]\s*(\d{1,2})\s*\+?\s*years?", re.IGNORECASE
 )
 _YEARS_MIN_RE = re.compile(r"(\d{1,2})\s*\+?\s*years?\b", re.IGNORECASE)
+_YEARS_OF_EXPERIENCE_RE = re.compile(
+    r"(?<![-–\d])(\d{1,2})\s*\+?\s*years?(?:\s+of)?\s+experience\b",
+    re.IGNORECASE,
+)
+_YEARS_RANGE_OF_EXPERIENCE_RE = re.compile(
+    r"(\d{1,2})\s*[-–]\s*(\d{1,2})\s*\+?\s*years?(?:\s+of)?\s+experience\b",
+    re.IGNORECASE,
+)
+_EXP_CONTEXT_CHARS = 60
 
 
 def extract_required_years(description: str, requirements: str = "") -> int | None:
@@ -57,13 +66,38 @@ def extract_required_years(description: str, requirements: str = "") -> int | No
 def estimate_experience_years(resume_text: str) -> int | None:
     """Best-effort years of experience from the resume text.
 
-    Prefers an explicit "N years of experience" claim; falls back to the largest
-    stated year total.
+    Prefers explicit "N years of experience" / "N–M years of experience" claims,
+    then year ranges only when "experience" appears in the local window (not a
+    random early band elsewhere in the doc). Falls back to the largest other
+    year claim in the text.
     """
     text = resume_text or ""
-    for lo, _hi in _YEARS_RANGE_RE.findall(text):
-        if "experience" in text.lower():
-            return int(lo)
+    if not text.strip():
+        return None
+
+    explicit: list[int] = []
+    for m in _YEARS_OF_EXPERIENCE_RE.finditer(text):
+        n = int(m.group(1))
+        if 1 <= n <= 40:
+            explicit.append(n)
+    for m in _YEARS_RANGE_OF_EXPERIENCE_RE.finditer(text):
+        lo = int(m.group(1))
+        if 1 <= lo <= 40:
+            explicit.append(lo)
+    if explicit:
+        return max(explicit)
+
+    contextual: list[int] = []
+    for m in _YEARS_RANGE_RE.finditer(text):
+        window = text[m.start() : m.end() + _EXP_CONTEXT_CHARS].lower()
+        if "experience" not in window:
+            continue
+        lo = int(m.group(1))
+        if 1 <= lo <= 40:
+            contextual.append(lo)
+    if contextual:
+        return max(contextual)
+
     claims = [int(m) for m in _YEARS_MIN_RE.findall(text) if 1 <= int(m) <= 40]
     if claims:
         return max(claims)

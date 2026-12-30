@@ -6,6 +6,16 @@ import { ToastService } from '../../core/toast.service';
 
 interface ScraperStatus { source: string; is_frozen: boolean; frozen_until: string | null; success_rate_24h: number; total_runs_24h: number; }
 interface RunLog { id: string; source: string; status: string; jobs_found: number; jobs_new: number; error: string | null; started_at: string; completed_at: string | null; }
+interface ScrapePlan {
+  keywords: string[];
+  locations: string[];
+  primary_skills: string[];
+  uses_primary_anchor: boolean;
+  experience_years?: number | null;
+  naukri_experience_min?: number | null;
+  naukri_experience_max?: number | null;
+  fallback_note?: string | null;
+}
 
 @Component({
   selector: 'app-processes',
@@ -30,6 +40,27 @@ interface RunLog { id: string; source: string; status: string; jobs_found: numbe
     </div>
 
     @if (msg()) { <div class="jh-card text-sm" style="border-left:4px solid var(--jh-blue)">{{ msg() }}</div> }
+
+    <div class="jh-card" style="border-left:4px solid var(--jh-blue)">
+      <h3 class="font-bold">Your next scrape</h3>
+      @if (scrapePlanState() === 'error') {
+        <p class="text-sm mt-2" style="color:var(--jh-red)">Could not load scrape plan. Try Refresh.</p>
+      } @else if (scrapePlanState() === 'loading') {
+        <p class="text-sm mt-2" style="color:var(--jh-muted)">Loading scrape plan…</p>
+      } @else if (scrapePlan(); as p) {
+        @if (p.primary_skills?.length) {
+          <p class="text-xs mt-1" style="color:var(--jh-muted)">Primary stack: @for (s of p.primary_skills; track s) { <span class="jh-tag jh-tag-mini">{{ s }}</span> }</p>
+        }
+        @if (p.fallback_note) {
+          <p class="text-sm mt-2" style="color:var(--jh-amber)">{{ p.fallback_note }}</p>
+        }
+        <p class="text-sm mt-2" style="color:var(--jh-gray)"><strong>Keywords:</strong> {{ (p.keywords || []).join(' · ') || '—' }}</p>
+        <p class="text-sm mt-1" style="color:var(--jh-gray)"><strong>Locations:</strong> {{ (p.locations || []).join(' · ') || '—' }}</p>
+        @if (p.naukri_experience_min != null && p.naukri_experience_max != null) {
+          <p class="text-xs mt-2" style="color:var(--jh-muted)">Naukri experience filter: {{ p.naukri_experience_min }}–{{ p.naukri_experience_max }} years (from your profile).</p>
+        }
+      }
+    </div>
 
     <div class="jh-card" style="border-left:4px solid var(--jh-amber)">
       <h3 class="font-bold">Good to know</h3>
@@ -140,6 +171,8 @@ export class ProcessesComponent implements OnInit, OnDestroy {
   sched = signal<any>(null);
   isAdmin = signal(false);
   usage = signal<any>(null);
+  scrapePlan = signal<ScrapePlan | null>(null);
+  scrapePlanState = signal<'loading' | 'ok' | 'error'>('loading');
   loading = signal(false);
   msg = signal('');
   confirmScrape = signal<string | null>(null);
@@ -174,6 +207,17 @@ export class ProcessesComponent implements OnInit, OnDestroy {
     this.http.get<RunLog[]>(`${APP.apiBase}/jobs/scraper/runs?limit=20`).subscribe({ next: r=>this.runs.set(r) });
     this.http.get<any>(`${APP.apiBase}/jobs/scheduler/status`).subscribe({ next: s=>this.sched.set(s) });
     this.http.get<any>(`${APP.apiBase}/users/me/dashboard-stats`).subscribe({ next: u=>this.usage.set(u) });
+    this.scrapePlanState.set('loading');
+    this.http.get<ScrapePlan>(`${APP.apiBase}/users/me/scrape-plan`).subscribe({
+      next: p => {
+        this.scrapePlan.set(p);
+        this.scrapePlanState.set('ok');
+      },
+      error: () => {
+        this.scrapePlan.set(null);
+        this.scrapePlanState.set('error');
+      },
+    });
     this.http.get<any>(`${APP.apiBase}/health`).subscribe({ next: h=>{ this.health.set(h); this.loading.set(false); }, error: ()=>this.loading.set(false) });
   }
 

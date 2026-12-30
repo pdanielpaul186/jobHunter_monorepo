@@ -16,11 +16,17 @@ from app.schemas import (
     JobFilters,
     JobListResponse,
     ScraperStatusResponse,
+    ScrapePlanResponse,
     ScrapeSchedule,
     ScrapeScheduleUpdate,
 )
-from app.utils.skills import normalize_skills
-from app.utils.resume_text import sync_profile_skills_in_resume_text, user_has_resume_text
+from app.utils.scrape_plan import scrape_plan_for_user
+from app.utils.skills import normalize_skills, prune_language_skills
+from app.utils.resume_text import (
+    sync_profile_skills_in_resume_text,
+    uploaded_resume_body,
+    user_has_resume_text,
+)
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -37,6 +43,12 @@ async def get_me(current_user: User = Depends(get_current_user)):
     return user_profile_response(current_user)
 
 
+@router.get("/me/scrape-plan", response_model=ScrapePlanResponse)
+async def get_scrape_plan(current_user: User = Depends(get_current_user)):
+    """Next keyword/location slice for this user (matches background scraper logic)."""
+    return await scrape_plan_for_user(current_user)
+
+
 @router.put("/me", response_model=UserProfile)
 async def update_me(
     update_data: UserProfileUpdate,
@@ -46,7 +58,13 @@ async def update_me(
     if update_data.name is not None:
         current_user.name = update_data.name
     if update_data.skills is not None:
-        current_user.skills = normalize_skills(update_data.skills)
+        prefs = current_user.preferences or {}
+        cleaned = prune_language_skills(
+            normalize_skills(update_data.skills),
+            uploaded_resume_body(current_user.resume_text),
+            primary_skills=prefs.get("primary_skills"),
+        )
+        current_user.skills = cleaned
         current_user.resume_text = sync_profile_skills_in_resume_text(
             current_user.resume_text, current_user.skills
         )
@@ -72,6 +90,8 @@ async def update_preferences(
     merged["scrape_times"] = payload["times"]
     merged["scrape_timezone"] = payload["timezone"]
     merged["scrape_times_utc"] = utc_times_for(payload["times"], payload["timezone"])
+    if "primary_skills" in prefs:
+        merged["primary_skills_opt_out"] = not bool(merged.get("primary_skills"))
     validated = UserPreferences(**merged)
     current_user.preferences = validated.model_dump()
     await db.commit()
@@ -86,7 +106,13 @@ async def update_skills(
     db: AsyncSession = Depends(get_db),
 ):
     """Replace skill tags. Names only — matching is presence-based."""
-    current_user.skills = normalize_skills(skills)
+    prefs = current_user.preferences or {}
+    cleaned = prune_language_skills(
+        normalize_skills(skills),
+        uploaded_resume_body(current_user.resume_text),
+        primary_skills=prefs.get("primary_skills"),
+    )
+    current_user.skills = cleaned
     current_user.resume_text = sync_profile_skills_in_resume_text(
         current_user.resume_text, current_user.skills
     )

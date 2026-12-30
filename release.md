@@ -4,6 +4,13 @@ Changes since **v0.1.0.5**. Use this file to populate the next GitHub Release bo
 
 ## Features
 
+### Scrape targeting and profile skill hygiene (Phase 2)
+- Each resume upload auto-sets **primary skills** for scraping (at least three when the resume has enough signal): stack languages first, then tech mentioned in your resume text. Existing stars are kept; you can remove or change them on the Resume page.
+- Stray **Java** tags are dropped after upload when your profile is JS/TS and your resume text does not mention Java (unless Java is a primary).
+- **`GET /api/v1/users/me/scrape-plan`** exposes the next keyword/location slice and Naukri experience band (same logic as the scheduler).
+- **Processes** shows a **Your next scrape** panel with those keywords and locations.
+- **Job detail** clarifies that skill tags come from the posting, not your scrape keywords.
+
 ### In-app update check and self-update
 - After login, the app compares the running build with the latest GitHub Release and shows a banner when a newer version is available.
 - Logged-in users can open update details and the GitHub release page. Admins can click **Update now**.

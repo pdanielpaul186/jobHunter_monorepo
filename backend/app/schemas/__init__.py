@@ -89,6 +89,9 @@ class UserPreferences(BaseModel):
     excluded_keywords: List[str] = []
     remote_only: bool = False
     primary_skills: List[str] = []
+    # When true, resume upload will not re-assign primary_skills (role/title scrape fallback).
+    primary_skills_opt_out: bool = False
+    experience_years: Optional[int] = Field(default=None, ge=0, le=40)
     current_title: Optional[str] = None
     summary: Optional[str] = None
     phone: Optional[str] = None
@@ -105,6 +108,17 @@ class UserPreferences(BaseModel):
     scrape_timezone: str = "Asia/Kolkata"
     scrape_times_utc: List[str] = Field(default_factory=list)
     show_archived: bool = False
+
+
+class ScrapePlanResponse(BaseModel):
+    keywords: List[str] = []
+    locations: List[str] = []
+    primary_skills: List[str] = []
+    uses_primary_anchor: bool = False
+    experience_years: Optional[int] = None
+    naukri_experience_min: Optional[int] = None
+    naukri_experience_max: Optional[int] = None
+    fallback_note: Optional[str] = None
 
 
 class ScrapeSchedule(BaseModel):

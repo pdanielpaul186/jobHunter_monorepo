@@ -71,7 +71,8 @@ import { ToastService } from '../../core/toast.service';
           <p class="text-sm leading-relaxed" style="white-space:pre-wrap; color:var(--jh-gray)">{{ job().requirements }}</p>
         }
         @if (job().skills_required?.length) {
-          <div class="flex gap-1.5 mt-3 flex-wrap">
+          <p class="text-xs mt-3" style="color:var(--jh-muted)">Tags from the job posting (not your scrape keywords).</p>
+          <div class="flex gap-1.5 mt-1 flex-wrap">
             @for (s of job().skills_required; track s) { <span class="jh-tag jh-tag-mini">{{ s }}</span> }
           </div>
         }

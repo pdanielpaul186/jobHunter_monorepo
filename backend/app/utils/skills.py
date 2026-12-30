@@ -61,6 +61,168 @@ def merge_skills(*lists: Iterable[Any] | None) -> List[str]:
     return normalize_skills(merged)
 
 
+def prune_language_skills(
+    skills: Iterable[Any] | None,
+    resume_text: str | None,
+    *,
+    primary_skills: Iterable[Any] | None = None,
+) -> List[str]:
+    """Drop stray Java tags when the profile/resume is clearly JS/TS and Java
+    does not appear in the resume body (LLM often hallucinates Java)."""
+    import re
+
+    from app import constants as C
+
+    normed = normalize_skills(skills)
+    stack = _expand_langs(_stack_langs(normed))
+    js_profile = bool(stack & {"javascript", "typescript", "node js"})
+    if not js_profile:
+        return normed
+    body = (resume_text or "").lower()
+    if re.search(r"\bjava\b", body, flags=re.I):
+        return normed
+    prim_java = "java" in {canonical_skill(p) for p in (primary_skills or [])}
+    if prim_java:
+        return normed
+    return [s for s in normed if canonical_skill(s) != "java"]
+
+
+def _skill_mentioned_in_text(skill: str, resume_text: str) -> bool:
+    """Whether a skill appears in resume prose (word-boundary safe for short tokens)."""
+    import re
+
+    if not resume_text:
+        return False
+    key = canonical_skill(skill)
+    if not key:
+        return False
+    parts = key.split()
+    if len(parts) == 1:
+        return bool(
+            re.search(rf"(?<!\w){re.escape(parts[0])}(?!\w)", resume_text, flags=re.I)
+        )
+    pat = (
+        r"(?<!\w)"
+        + r"[\s._/-]*".join(re.escape(p) for p in parts)
+        + r"(?!\w)"
+    )
+    return bool(re.search(pat, resume_text, flags=re.I))
+
+
+def _first_mention_pos(skill: str, resume_text: str) -> int:
+    import re
+
+    key = canonical_skill(skill)
+    if not key or not resume_text:
+        return 10**9
+    parts = key.split()
+    if len(parts) == 1:
+        m = re.search(rf"(?<!\w){re.escape(parts[0])}(?!\w)", resume_text, flags=re.I)
+        return m.start() if m else 10**9
+    pat = (
+        r"(?<!\w)"
+        + r"[\s._/-]*".join(re.escape(p) for p in parts)
+        + r"(?!\w)"
+    )
+    m = re.search(pat, resume_text, flags=re.I)
+    return m.start() if m else 10**9
+
+
+def _rank_primary_scrape_candidates(
+    skills: Iterable[Any] | None,
+    resume_text: str | None,
+) -> List[str]:
+    """Order skills for scrape primaries: stack langs, resume-mentioned tech, then rest."""
+    from app import constants as C
+
+    body = resume_text or ""
+    hard = [s for s in normalize_skills(skills) if not _is_soft(canonical_skill(s))]
+    if not hard:
+        return []
+
+    ordered: List[str] = []
+    seen: set = set()
+
+    def add(skill: str) -> None:
+        k = canonical_skill(skill)
+        if not k or k in seen:
+            return
+        seen.add(k)
+        ordered.append(skill)
+
+    # 1) Primary-stack languages (best scrape anchors)
+    for s in hard:
+        if not _stack_langs([s]):
+            continue
+        k = canonical_skill(s)
+        if k in _STACK_NON_PRIMARY:
+            continue
+        add(s)
+
+    # 2) Hard skills explicitly present in resume text (earlier in doc wins)
+    mentioned = sorted(
+        [
+            (s, _first_mention_pos(s, body))
+            for s in hard
+            if canonical_skill(s) not in seen
+            and canonical_skill(s) not in _STACK_NON_PRIMARY
+            and _skill_mentioned_in_text(s, body)
+        ],
+        key=lambda pair: pair[1],
+    )
+    for s, _ in mentioned:
+        add(s)
+
+    # 3) Remaining hard skills (frameworks, cloud, etc.)
+    for s in hard:
+        k = canonical_skill(s)
+        if k in seen or k in _STACK_NON_PRIMARY:
+            continue
+        add(s)
+
+    # 4) Filler only if the list is thin (sql/html/css)
+    for s in hard:
+        add(s)
+
+    return ordered
+
+
+def infer_auto_primary_skills(
+    skills: Iterable[Any] | None,
+    resume_text: str | None = None,
+    *,
+    existing: Iterable[Any] | None = None,
+    min_count: int | None = None,
+    cap: int | None = None,
+) -> List[str]:
+    """Pick preferred (primary) scrape skills from merged profile + resume text.
+
+    Preserves any skills the user already starred; fills up to at least ``min_count``
+  (default 3) without exceeding ``cap``."""
+    from app import constants as C
+
+    min_n = min_count if min_count is not None else C.AUTO_PRIMARY_SKILLS_MIN
+    limit = cap if cap is not None else C.AUTO_PRIMARY_SKILLS_CAP
+    preserved = normalize_skills(existing or [])
+    if len(preserved) > limit:
+        return preserved
+
+    out = list(preserved)
+    seen = {canonical_skill(p) for p in out}
+    target = min(max(min_n, len(out)), limit)
+
+    for candidate in _rank_primary_scrape_candidates(skills, resume_text):
+        if len(out) >= target:
+            break
+        k = canonical_skill(candidate)
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(candidate)
+
+    return out
+
+
 def _skill_hit(user_key: str, user_tokens: set, job_key: str) -> bool:
     if not user_key or not job_key:
         return False

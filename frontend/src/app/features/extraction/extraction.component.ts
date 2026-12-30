@@ -105,7 +105,11 @@ export class ExtractionComponent implements OnInit, OnDestroy {
     this.http.get<any>(`${APP.apiBase}/resume/upload-status/${this.taskId}`).subscribe({ next: t=>{
       const r=t.result||{}; const skills:string[]=r.extracted_skills||[];
       this.newSkills.set(skills); this.skillCount.set(skills.length);
-      this.successMsg.set(r.current_title ? `Role detected: ${r.current_title}. Skills merged into your profile.` : 'Skills merged into your profile. Set your title on the resume page if needed.');
+      this.successMsg.set(
+        r.current_title
+          ? `Role detected: ${r.current_title}. Skills merged — we set primary search skills when your resume has enough tech signal (edit on Resume).`
+          : 'Skills merged — we set primary search skills when your resume has enough tech signal. Set your title on the Resume page if needed.',
+      );
       this.toast.success('Resume processed ✓');
     }});
   }

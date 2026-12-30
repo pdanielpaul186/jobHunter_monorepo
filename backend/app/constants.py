@@ -30,6 +30,9 @@ SCORING_BATCH_LIMIT = 100
 FETCH_KEYWORDS_LIMIT = 5
 FETCH_SECONDARIES_PER_QUERY = 2
 FETCH_LOCATIONS_LIMIT = 2
+# Auto-set preferences.primary_skills from resume upload (scrape anchors).
+AUTO_PRIMARY_SKILLS_MIN = 3
+AUTO_PRIMARY_SKILLS_CAP = 5
 RESULTS_PER_PAGE_NAUKRI = 20
 
 # Overload retry (502 / temporarily overloaded → wait 10 min, retry)

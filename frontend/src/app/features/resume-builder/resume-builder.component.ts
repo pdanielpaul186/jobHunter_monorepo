@@ -70,7 +70,7 @@ import { ToastService } from '../../core/toast.service';
           <div class="flex justify-between items-start gap-3">
             <div>
               <h3 class="font-bold">My skills ({{ skills().length }})</h3>
-              <p class="text-xs mt-1" style="color:var(--jh-muted)">Star <strong>primary</strong> skills — searches prioritize them. One save for everything.</p>
+              <p class="text-xs mt-1" style="color:var(--jh-muted)"><strong>Primary</strong> skills drive job searches — we star at least 3 from each upload; remove or change any time, then save.</p>
             </div>
             <button (click)="saveAll()" [disabled]="saving()" class="shrink-0">{{ saving() ? 'Saving…' : 'Save all' }}</button>
           </div>

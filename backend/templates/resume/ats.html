@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ personal_info.name }} Resume</title>
+    <style>
+        /* ATS-oriented: single column, system fonts, real headings, minimal layout tricks */
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 11pt;
+            line-height: 1.35;
+            color: #000000;
+            background: #ffffff;
+            margin: 0;
+            padding: 0;
+        }
+        .resume {
+            max-width: 7.5in;
+            margin: 0 auto;
+            padding: 0.25in 0;
+        }
+        h1 {
+            font-size: 18pt;
+            font-weight: bold;
+            margin: 0 0 4px 0;
+            text-align: left;
+        }
+        .headline {
+            font-size: 12pt;
+            margin: 0 0 8px 0;
+        }
+        .contact {
+            font-size: 10pt;
+            margin: 0 0 16px 0;
+        }
+        h2 {
+            font-size: 12pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin: 14px 0 6px 0;
+            border-bottom: 1px solid #000000;
+            padding-bottom: 2px;
+        }
+        p { margin: 0 0 8px 0; }
+        .skills-line { margin: 0 0 8px 0; }
+        .job { margin: 0 0 12px 0; }
+        .job-title { font-weight: bold; }
+        .job-meta { font-size: 10pt; }
+        ul {
+            margin: 4px 0 8px 0;
+            padding-left: 22px;
+            list-style-type: disc;
+        }
+        li { margin-bottom: 3px; }
+        .verbatim { white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <main class="resume">
+        <header>
+            <h1>{{ personal_info.name }}</h1>
+            {% if personal_info.title %}<p class="headline">{{ personal_info.title }}</p>{% endif %}
+            <p class="contact">
+                {%- if personal_info.email -%}{{ personal_info.email }}{%- endif -%}
+                {%- if personal_info.phone -%}{% if personal_info.email %} | {% endif %}{{ personal_info.phone }}{%- endif -%}
+                {%- if personal_info.location -%}{% if personal_info.email or personal_info.phone %} | {% endif %}{{ personal_info.location }}{%- endif -%}
+                {%- if personal_info.linkedin -%}{% if personal_info.email or personal_info.phone or personal_info.location %} | {% endif %}{{ personal_info.linkedin }}{%- endif -%}
+                {%- if personal_info.github -%}{% if personal_info.email or personal_info.phone or personal_info.location or personal_info.linkedin %} | {% endif %}{{ personal_info.github }}{%- endif -%}
+                {%- if personal_info.portfolio -%}{% if personal_info.email or personal_info.phone or personal_info.location or personal_info.linkedin or personal_info.github %} | {% endif %}{{ personal_info.portfolio }}{%- endif -%}
+            </p>
+        </header>
+
+        {% if summary %}
+        <section>
+            <h2>Professional Summary</h2>
+            <p>{{ summary }}</p>
+        </section>
+        {% endif %}
+
+        {% if skills %}
+        <section>
+            <h2>Skills</h2>
+            <p class="skills-line">{% for skill in skills %}{{ skill.name }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+        </section>
+        {% endif %}
+
+        {% if verbatim_resume and not experience %}
+        <section>
+            <h2>Professional Experience</h2>
+            <p class="verbatim">{{ verbatim_resume }}</p>
+        </section>
+        {% endif %}
+
+        {% if experience %}
+        <section>
+            <h2>Professional Experience</h2>
+            {% for exp in experience %}
+            <div class="job">
+                <p class="job-title">{{ exp.role }}{% if exp.company %} — {{ exp.company }}{% endif %}</p>
+                <p class="job-meta">
+                    {%- if exp.dates %}{{ exp.dates }}{% endif -%}
+                    {%- if exp.location %} | {{ exp.location }}{% endif -%}
+                </p>
+                {% if exp.bullets %}
+                <ul>
+                    {% for bullet in exp.bullets %}
+                    <li>{{ bullet }}</li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+                {% if exp.technologies %}
+                <p class="job-meta">Technologies: {% for tech in exp.technologies %}{{ tech }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </section>
+        {% endif %}
+
+        {% if education %}
+        <section>
+            <h2>Education</h2>
+            {% for edu in education %}
+            <p>
+                <span class="job-title">{{ edu.degree }}{% if edu.field %}, {{ edu.field }}{% endif %}</span>
+                {% if edu.school %} — {{ edu.school }}{% endif %}
+                {% if edu.dates %} ({{ edu.dates }}){% endif %}
+            </p>
+            {% endfor %}
+        </section>
+        {% endif %}
+
+        {% if projects %}
+        <section>
+            <h2>Projects</h2>
+            {% for proj in projects %}
+            <div class="job">
+                <p class="job-title">{{ proj.name }}</p>
+                {% if proj.description %}<p>{{ proj.description }}</p>{% endif %}
+                {% if proj.technologies %}
+                <p class="job-meta">Technologies: {% for tech in proj.technologies %}{{ tech }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+                {% endif %}
+                {% if proj.link %}<p class="job-meta">{{ proj.link }}</p>{% endif %}
+            </div>
+            {% endfor %}
+        </section>
+        {% endif %}
+
+        {% if certifications %}
+        <section>
+            <h2>Certifications</h2>
+            <ul>
+                {% for cert in certifications %}
+                <li>{{ cert.name }}{% if cert.issuer %} — {{ cert.issuer }}{% endif %}{% if cert.date %} ({{ cert.date }}){% endif %}</li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+    </main>
+</body>
+</html>

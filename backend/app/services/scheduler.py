@@ -366,12 +366,16 @@ def _dedupe(items) -> list:
 
 
 def _user_has_profile(user) -> bool:
+    from app.utils.resume_text import user_has_resume_text
+
+    if user_has_resume_text(user):
+        return True
     if user.skills:
         return True
     prefs = user.preferences or {}
     if prefs.get("locations"):
         return True
-    return bool((user.resume_text or "").strip())
+    return False
 
 
 async def _queries_for_user(user) -> tuple[list, list]:

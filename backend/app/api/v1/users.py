@@ -20,13 +20,21 @@ from app.schemas import (
     ScrapeScheduleUpdate,
 )
 from app.utils.skills import normalize_skills
+from app.utils.resume_text import sync_profile_skills_in_resume_text, user_has_resume_text
 
 router = APIRouter(prefix="/users", tags=["users"])
 
 
+def user_profile_response(user: User) -> UserProfile:
+    profile = UserProfile.model_validate(user)
+    return profile.model_copy(
+        update={"has_resume_text": user_has_resume_text(user)}
+    )
+
+
 @router.get("/me", response_model=UserProfile)
 async def get_me(current_user: User = Depends(get_current_user)):
-    return current_user
+    return user_profile_response(current_user)
 
 
 @router.put("/me", response_model=UserProfile)
@@ -39,12 +47,15 @@ async def update_me(
         current_user.name = update_data.name
     if update_data.skills is not None:
         current_user.skills = normalize_skills(update_data.skills)
+        current_user.resume_text = sync_profile_skills_in_resume_text(
+            current_user.resume_text, current_user.skills
+        )
     if update_data.preferences is not None:
         current_user.preferences = update_data.preferences.model_dump()
 
     await db.commit()
     await db.refresh(current_user)
-    return current_user
+    return user_profile_response(current_user)
 
 
 @router.put("/me/preferences", response_model=UserPreferences)
@@ -76,6 +87,9 @@ async def update_skills(
 ):
     """Replace skill tags. Names only — matching is presence-based."""
     current_user.skills = normalize_skills(skills)
+    current_user.resume_text = sync_profile_skills_in_resume_text(
+        current_user.resume_text, current_user.skills
+    )
     await db.commit()
     await db.refresh(current_user)
     return current_user.skills

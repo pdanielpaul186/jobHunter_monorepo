@@ -1,5 +1,6 @@
 from typing import Dict, Any, List, Optional
 import json
+import re
 
 from app.services.model_client import get_model_client
 from app.config import get_settings
@@ -101,10 +102,28 @@ class ResumeAdapter:
         # Reorder experience by relevance
         if resume.get("experience"):
             resume["experience"] = self._reorder_experience(
-                resume["experience"], job_keywords
+                resume["experience"], self._job_keywords(job)
             )
 
         return resume
+
+    @staticmethod
+    def _job_keywords(job: Dict[str, Any]) -> set:
+        """Token set for experience reordering (skills + JD text)."""
+        from app.utils.skills import normalize_skills
+
+        keywords: set = set()
+        for skill in normalize_skills(job.get("skills_required")):
+            key = skill.lower().strip()
+            if key:
+                keywords.add(key)
+        blob = " ".join(
+            str(job.get(f) or "")
+            for f in ("title", "company", "description", "requirements")
+        ).lower()
+        for token in re.findall(r"[a-z0-9+#]{2,}", blob):
+            keywords.add(token)
+        return keywords
 
     def _reorder_experience(
         self, experience: List[Dict], job_keywords: set
@@ -154,4 +173,7 @@ async def tailor_resume(user, job, db) -> Dict[str, Any]:
         "location": job.location,
     }
 
-    return await adapter.tailor_resume(user_profile, job_dict)
+    from app.utils.resume_text import merge_profile_skills_into_resume_data
+
+    tailored = await adapter.tailor_resume(user_profile, job_dict)
+    return merge_profile_skills_into_resume_data(tailored, user.skills)

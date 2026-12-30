@@ -1,4 +1,5 @@
-import { Component, signal, OnInit, inject } from '@angular/core';
+import { Component, signal, OnInit, OnDestroy, inject } from '@angular/core';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -21,7 +22,7 @@ import { ToastService } from '../../core/toast.service';
           [style.background]="step()===s.id ? 'var(--jh-blue)' : 'var(--jh-card)'"
           [style.color]="step()===s.id ? '#fff' : 'var(--jh-gray)'"
           [style.borderColor]="step()===s.id ? 'var(--jh-blue)' : 'var(--jh-line)'"
-          (click)="step.set(s.id)">{{ s.label }}</button>
+          (click)="goStep(s.id)">{{ s.label }}</button>
       }
     </div>
 
@@ -50,6 +51,7 @@ import { ToastService } from '../../core/toast.service';
             </div>
           </div>
         }
+        @if (hasResumeText()) { <ng-container *ngTemplateOutlet="previewBlock" /> }
       </div>
     }
 
@@ -110,22 +112,62 @@ import { ToastService } from '../../core/toast.service';
     @if (step()===3) {
       <div class="jh-card text-center py-6">
         <h3 class="font-bold">3 · Preview & re-match</h3>
-        <p class="text-sm mt-1" style="color:var(--jh-muted)">Everything saved in Step 2. Trigger a re-match to update scores across jobs.</p>
+        <p class="text-sm mt-1" style="color:var(--jh-muted)">PDF preview reflects your upload plus saved skills. Re-match to refresh job scores.</p>
+        @if (hasResumeText()) { <ng-container *ngTemplateOutlet="previewBlock" /> }
+        @else { <p class="text-sm mt-4" style="color:var(--jh-amber)">Upload a resume in step 1 to see a preview here.</p> }
         <div class="flex justify-center gap-2 mt-4">
           <button (click)="rescore()">Re-match now</button>
-          <button class="jh-btn-ghost" (click)="step.set(2)">Back to skills</button>
+          <button class="jh-btn-ghost" (click)="goStep(2)">Back to skills</button>
         </div>
         @if (rescoreMsg()) { <p class="text-sm mt-3" style="color:var(--jh-muted)">{{ rescoreMsg() }}</p> }
-        <p class="text-xs mt-4" style="color:var(--jh-muted)">Tailored resume PDF/DOCX per job lives on each application card → open any job to generate.</p>
+        <p class="text-xs mt-4" style="color:var(--jh-muted)">Job-specific tailored PDFs: open a job and generate (Phase 4).</p>
       </div>
     }
+
+    <ng-template #previewBlock>
+      <div class="mt-4 text-left">
+        <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
+          <h4 class="font-semibold text-sm" style="color:var(--jh-ink)">Master resume (PDF)</h4>
+          <button type="button" class="jh-btn-ghost !text-xs !py-1" (click)="loadPreview(true)" [disabled]="previewLoading()">{{ previewLoading() ? 'Generating…' : 'Refresh PDF' }}</button>
+        </div>
+        <p class="text-xs mb-3" style="color:var(--jh-muted)">ATS layout (Arial, single column, selectable text). Built from stored text + skills — not your original file.</p>
+        @if (atsReport(); as ats) {
+          <div class="flex flex-wrap items-center gap-2 mb-3 p-3 rounded-xl border text-sm" style="border-color:var(--jh-line); background:var(--jh-bg)">
+            <span class="font-bold" style="color:var(--jh-ink)">ATS score: {{ ats.score }}/100</span>
+            <span class="px-2 py-0.5 rounded-full text-xs font-semibold"
+              [style.background]="ats.score >= 75 ? 'var(--jh-green-soft)' : ats.score >= 55 ? 'var(--jh-amber-soft)' : 'var(--jh-red-soft)'"
+              [style.color]="ats.score >= 75 ? 'var(--jh-green)' : ats.score >= 55 ? 'var(--jh-amber)' : 'var(--jh-red)'">{{ ats.grade }}</span>
+            <span class="text-xs" style="color:var(--jh-muted)">{{ ats.char_count }} chars extracted from PDF</span>
+            @if (!ats.extractable) { <span class="text-xs font-medium" style="color:var(--jh-red)">Text extraction weak</span> }
+          </div>
+          @if (ats.issues?.length) {
+            <ul class="text-xs mb-2 list-disc pl-5" style="color:var(--jh-amber)">
+              @for (i of ats.issues; track i) { <li>{{ i }}</li> }
+            </ul>
+          }
+          @if (ats.tips?.length) {
+            <ul class="text-xs mb-3 list-disc pl-5" style="color:var(--jh-muted)">
+              @for (t of ats.tips; track t) { <li>{{ t }}</li> }
+            </ul>
+          }
+        }
+        @if (previewError()) {
+          <p class="text-sm px-3 py-2 rounded-lg" style="background:var(--jh-red-soft); color:var(--jh-red)">{{ previewError() }}</p>
+        } @else if (previewLoading()) {
+          <div class="jh-skeleton w-full rounded-lg" style="height:min(70vh, 720px)"></div>
+        } @else if (previewUrl()) {
+          <iframe [src]="previewUrl()!" class="w-full rounded-lg border" style="height:min(70vh, 720px); border-color:var(--jh-line)" title="Resume preview"></iframe>
+        }
+      </div>
+    </ng-template>
   </div>
   `,
 })
-export class ResumeBuilderComponent implements OnInit {
+export class ResumeBuilderComponent implements OnInit, OnDestroy {
   private http = inject(HttpClient);
   private toast = inject(ToastService);
   private router = inject(Router);
+  private sanitizer = inject(DomSanitizer);
   steps = [{ id:1, label:'1 · Upload' }, { id:2, label:'2 · Skills' }, { id:3, label:'3 · Preview' }];
   step = signal(1);
   skills = signal<string[]>([]);
@@ -137,14 +179,103 @@ export class ResumeBuilderComponent implements OnInit {
   confidence = signal<any[]>([]);
   versions = signal<any[]>([]);
   loading = signal(true);
+  hasResumeText = signal(false);
+  previewLoading = signal(false);
+  previewError = signal('');
+  previewUrl = signal<SafeResourceUrl | null>(null);
+  atsReport = signal<{
+    score: number;
+    grade: string;
+    char_count: number;
+    extractable: boolean;
+    issues?: string[];
+    tips?: string[];
+  } | null>(null);
+  private previewObjectUrl: string | null = null;
 
   ngOnInit() { this.loadProfile(); this.loadVersions(); }
+
+  ngOnDestroy() { this.revokePreview(); }
+
+  goStep(id: number) {
+    this.step.set(id);
+    if (id === 3 && this.hasResumeText()) this.loadPreview();
+    if (id === 1 && this.hasResumeText() && !this.previewUrl()) this.loadPreview();
+  }
+
+  private revokePreview() {
+    if (this.previewObjectUrl) {
+      URL.revokeObjectURL(this.previewObjectUrl);
+      this.previewObjectUrl = null;
+    }
+    this.previewUrl.set(null);
+    this.atsReport.set(null);
+  }
+
+  loadAtsReport() {
+    this.http.get<any>(`${APP.apiBase}/resume/preview/ats-report`).subscribe({
+      next: r => this.atsReport.set(r),
+      error: () => this.atsReport.set(null),
+    });
+  }
+
+  loadPreview(refresh = false) {
+    if (!this.hasResumeText()) return;
+    this.previewLoading.set(true);
+    this.previewError.set('');
+    this.revokePreview();
+    this.atsReport.set(null);
+    const params: Record<string, string> = {};
+    if (refresh) params['refresh'] = 'true';
+    this.http.get(`${APP.apiBase}/resume/preview`, { responseType: 'blob', params }).subscribe({
+      next: blob => {
+        this.previewLoading.set(false);
+        const type = blob.type || '';
+        if (!type.includes('pdf') && blob.size < 4096) {
+          this.previewError.set('Could not load PDF preview.');
+          return;
+        }
+        this.previewObjectUrl = URL.createObjectURL(blob);
+        this.previewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.previewObjectUrl));
+        this.loadAtsReport();
+      },
+      error: err => {
+        void this.setPreviewError(err);
+      },
+    });
+  }
+
+  private async setPreviewError(err: unknown) {
+    this.previewLoading.set(false);
+    let msg = 'Could not generate PDF preview.';
+    const body = (err as { error?: unknown })?.error;
+    if (body instanceof Blob) {
+      try {
+        const parsed = JSON.parse(await body.text()) as { detail?: string };
+        if (parsed.detail) msg = parsed.detail;
+      } catch { /* keep default */ }
+    } else if (body && typeof body === 'object' && 'detail' in body) {
+      const detail = (body as { detail?: string }).detail;
+      if (detail) msg = detail;
+    }
+    this.previewError.set(msg);
+  }
 
   loadVersions() { this.http.get<any[]>(`${APP.apiBase}/resume/versions`).subscribe({ next: v=>this.versions.set(v||[]) }); }
 
   loadProfile() {
     let pending=2; const done=()=>{ if(--pending===0) this.loading.set(false); };
-    this.http.get<any>(`${APP.apiBase}/users/me`).subscribe({ next: u=>{ this.currentTitle=u.preferences?.current_title||''; this.skills.set([...(u.skills||[])]); this.primary.set([...(u.preferences?.primary_skills||[])]); }, error: done, complete: done });
+    this.http.get<any>(`${APP.apiBase}/users/me`).subscribe({
+      next: u => {
+        this.currentTitle = u.preferences?.current_title || '';
+        this.skills.set([...(u.skills || [])]);
+        this.primary.set([...(u.preferences?.primary_skills || [])]);
+        this.hasResumeText.set(!!u.has_resume_text);
+        if (u.has_resume_text) this.loadPreview();
+      },
+      error: done,
+      complete: done,
+    });
     this.http.get<any[]>(`${APP.apiBase}/users/me/skill-confidence`).subscribe({ next: c=>this.confidence.set(c||[]), error: done, complete: done });
   }
 
@@ -178,7 +309,14 @@ export class ResumeBuilderComponent implements OnInit {
       next: list=> {
         this.skills.set(list);
         this.http.put(`${APP.apiBase}/users/me/preferences`, { primary_skills: valid, current_title: this.currentTitle||null }).subscribe({
-          next: ()=>{ this.primary.set(valid); this.saving.set(false); this.skillsSaved.set(true); this.titleSaved.set(false); this.toast.success('Saved ✓'); },
+          next: ()=> {
+            this.primary.set(valid);
+            this.saving.set(false);
+            this.skillsSaved.set(true);
+            this.titleSaved.set(false);
+            this.toast.success('Saved ✓');
+            if (this.hasResumeText()) this.loadPreview(true);
+          },
           error: ()=>{ this.saving.set(false); this.toast.error('Could not save.'); },
         });
       },

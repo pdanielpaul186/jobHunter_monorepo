@@ -57,6 +57,14 @@ LINKEDIN_SORT = "DD"
 # LLM input truncation (chars)
 JOB_TEXT_CHARS = 6000
 RESUME_TEXT_CHARS = 8000
+RESUME_PREVIEW_CHARS = 2000
+# In-memory resume upload task retention (single-worker local setup).
+UPLOAD_TASK_TERMINAL_TTL_SECS = 3600
+UPLOAD_TASK_MAX_TTL_SECS = 86400
+# Appended to resume_text when the user edits skills (manual adds/removes).
+RESUME_PROFILE_SKILLS_HEADER = "--- jobhunter-managed-profile-skills v1 ---"
+# Legacy marker (still stripped if present in old resume_text rows).
+RESUME_PROFILE_SKILLS_HEADER_LEGACY = "--- Job Hunter profile skills ---"
 JD_SNIPPET_CHARS = 3000
 
 # Stored job description cap (chars) — full text for tagging + detail view

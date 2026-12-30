@@ -129,27 +129,8 @@ class UserProfile(BaseModel):
     whatsapp_id: Optional[str] = None
     is_admin: bool = False
     created_at: datetime
-    has_resume_text: bool = False
 
     model_config = ConfigDict(from_attributes=True)
-
-
-class ResumeTextResponse(BaseModel):
-    has_resume_text: bool
-    preview: str = ""
-    text: Optional[str] = None
-    char_count: int = 0
-    truncated: bool = False
-
-
-class ResumeAtsReportResponse(BaseModel):
-    score: int
-    grade: str
-    char_count: int
-    extractable: bool
-    sections_found: List[str] = []
-    issues: List[str] = []
-    tips: List[str] = []
 
 
 class UserProfileUpdate(BaseModel):
@@ -340,7 +321,7 @@ class ResumeUploadResponse(BaseModel):
 
 class ResumeVersionCreate(BaseModel):
     job_id: UUID
-    template_name: str = "ats"
+    template_name: str = "modern"
 
 
 class ResumeVersionResponse(BaseModel):

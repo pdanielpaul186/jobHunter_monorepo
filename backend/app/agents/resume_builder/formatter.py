@@ -29,15 +29,12 @@ async def generate_pdf_docx(
 
 
 async def generate_pdf(
-    resume_data: Dict[str, Any],
-    template_name: str = "modern",
-    filename: Optional[str] = None,
+    resume_data: Dict[str, Any], template_name: str = "modern"
 ) -> str:
     """Generate PDF using WeasyPrint from HTML template."""
     html_content = template_engine.render(template_name, resume_data)
 
-    if not filename:
-        filename = f"resume_{uuid4().hex[:8]}.pdf"
+    filename = f"resume_{uuid4().hex[:8]}.pdf"
     filepath = OUTPUT_DIR / filename
 
     # Run in thread pool to avoid blocking

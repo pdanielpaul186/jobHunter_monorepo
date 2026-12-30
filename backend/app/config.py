@@ -107,7 +107,7 @@ class Settings(BaseSettings):
 
     # Resume Templates
     RESUME_TEMPLATES_DIR: str = "templates/resume"
-    DEFAULT_RESUME_TEMPLATE: str = "ats"
+    DEFAULT_RESUME_TEMPLATE: str = "modern"
 
     # Logging
     LOG_LEVEL: str = "INFO"

@@ -649,6 +649,7 @@ async def run_daily_scrape(
                 jobs_found += len(jobs)
 
                 async with get_db_context() as db:
+                    enriched_job_ids: list[str] = []
                     wanted = await _wanted_locations(db)
                     rows = []
                     skipped = 0
@@ -699,7 +700,6 @@ async def run_daily_scrape(
                     # Revisit enrichment: same source+id seen before with a thin
                     # snippet, now carrying the full JD → upgrade stored text+tags
                     enriched = 0
-                    enriched_job_ids: list[str] = []
                     if rows:
                         from app.utils.skills import merge_skills
                         from app.utils.linkedin_jd import is_linkedin_auth_wall
@@ -773,13 +773,6 @@ async def run_daily_scrape(
                                 source=source,
                                 enriched=enriched,
                             )
-                        if enriched_job_ids:
-                            from app.agents.graph import run_scoring_pipeline
-
-                            await run_scoring_pipeline(
-                                job_ids=enriched_job_ids,
-                                rescoring=True,
-                            )
                     skipped_total += skipped
                     dupes_total += dupes
                     blank_total += blank
@@ -805,6 +798,13 @@ async def run_daily_scrape(
                         )
                         jobs_new += result.rowcount or 0
                     await db.commit()
+                    if enriched_job_ids:
+                        from app.agents.graph import run_scoring_pipeline
+
+                        await run_scoring_pipeline(
+                            job_ids=enriched_job_ids,
+                            rescoring=True,
+                        )
 
             if jobs_new > 0:
                 from app.agents.graph import run_scoring_pipeline

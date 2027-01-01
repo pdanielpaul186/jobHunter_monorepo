@@ -60,6 +60,25 @@ def test_enrichment_clears_corrupt_when_fresh_empty():
     assert linkedin_enrichment_description(wall, "", min_full_chars=C.JD_MIN_FULL_CHARS) == ""
 
 
+def test_enrichment_accepts_partial_fresh_over_auth_wall():
+    wall = (FIXTURES / "linkedin_auth_wall.html").read_text()
+    partial = "A" * 150
+    assert linkedin_enrichment_description(
+        wall, partial, min_full_chars=C.JD_MIN_FULL_CHARS
+    ) == partial
+
+
+def test_enrichment_length_gate_requires_full_jd():
+    stored = "snippet " * 10
+    short_fresh = "y" * 250
+    assert (
+        linkedin_enrichment_description(
+            stored, short_fresh, min_full_chars=C.JD_MIN_FULL_CHARS
+        )
+        is None
+    )
+
+
 def test_parse_junk_never_acceptable_as_full_description():
     fetcher = LinkedInGuestFetcher()
     wall_html = (FIXTURES / "linkedin_auth_wall.html").read_text()

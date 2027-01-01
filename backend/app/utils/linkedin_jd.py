@@ -66,9 +66,14 @@ def linkedin_enrichment_description(
     if is_linkedin_auth_wall(stored_s):
         if linkedin_description_usable(fresh_s, min_chars=min_full_chars):
             return fresh_s
-        if not fresh_s and stored_s:
+        if fresh_s:
+            return fresh_s
+        if stored_s:
             return ""
         return None
-    if len(fresh_s) > len(stored_s) + 200:
+    if (
+        len(fresh_s) > len(stored_s) + 200
+        and linkedin_description_usable(fresh_s, min_chars=min_full_chars)
+    ):
         return fresh_s
     return None

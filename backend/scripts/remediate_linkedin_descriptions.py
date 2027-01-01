@@ -4,6 +4,9 @@
 Usage (from repo root, with stack up):
   docker compose exec backend python scripts/remediate_linkedin_descriptions.py
   docker compose exec backend python scripts/remediate_linkedin_descriptions.py --dry-run
+
+Clears corrupt text and removes stale scores only. Run a LinkedIn job scrape (or wait for
+the scheduled scrape) so descriptions and match scores are rebuilt.
 """
 from __future__ import annotations
 

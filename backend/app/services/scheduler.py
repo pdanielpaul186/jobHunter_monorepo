@@ -653,22 +653,45 @@ async def run_daily_scrape(
                     wanted = await _wanted_locations(db)
                     rows = []
                     enrich_candidates: dict[str, dict] = {}
+                    linkedin_corrupt_sids: set[str] = set()
+                    if source == "linkedin":
+                        from app.utils.linkedin_jd import (
+                            linkedin_stored_description_corrupt,
+                        )
+
+                        corrupt_rows = (
+                            await db.execute(
+                                select(Job.source_job_id, Job.description).where(
+                                    Job.source == "linkedin"
+                                )
+                            )
+                        ).all()
+                        linkedin_corrupt_sids = {
+                            sid
+                            for sid, desc in corrupt_rows
+                            if sid
+                            and linkedin_stored_description_corrupt(desc)
+                        }
                     skipped = 0
                     dupes = 0
                     blank = 0
                     for job_data in jobs:
+                        row = {k: v for k, v in job_data.items() if hasattr(Job, k)}
+                        row = normalize_job_row_for_storage(row)
+                        sid = row.get("source_job_id")
+                        desc = row.get("description") or ""
+                        if sid and (
+                            desc.strip()
+                            or source == "linkedin"
+                            or sid in linkedin_corrupt_sids
+                        ):
+                            enrich_candidates[sid] = row
                         if not location_ok(job_data.get("location"), wanted):
                             skipped += 1
                             continue
-                        row = {k: v for k, v in job_data.items() if hasattr(Job, k)}
-                        row = normalize_job_row_for_storage(row)
                         row["dedup_key"] = job_fingerprint(
                             row.get("title"), row.get("company")
                         )
-                        desc = row.get("description") or ""
-                        sid = row.get("source_job_id")
-                        if sid and (desc.strip() or source == "linkedin"):
-                            enrich_candidates[sid] = row
                         # No description and no tags → nothing to score/verify.
                         # Never store a content-less listing (it only becomes
                         # 0% Review spam); re-appears once a scrape carries the

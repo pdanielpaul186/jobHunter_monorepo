@@ -15,13 +15,10 @@ _AUTH_STRONG = (
 _AUTH_WEAK = (
     "forgot password?",
     "security verification",
-    "email or phone",
     "password (6+ characters)",
     "already on linkedin?",
     "new to linkedin?",
-    "join now",
     "guest controls",
-    "community guidelines",
 )
 
 
@@ -35,10 +32,15 @@ def is_linkedin_auth_wall(text: str | None) -> bool:
     weak_hits = sum(1 for phrase in _AUTH_WEAK if phrase in low)
     if weak_hits >= 3:
         return True
-    # Footer language picker + legal links (typical full-page auth shell).
-    if "user agreement" in low and "cookie policy" in low and "privacy policy" in low:
-        if weak_hits >= 1 or "sign in" in low:
-            return True
+    # Footer legal block + multiple login cues (full-page auth shell).
+    if (
+        "user agreement" in low
+        and "cookie policy" in low
+        and "privacy policy" in low
+        and weak_hits >= 2
+        and "sign in" in low
+    ):
+        return True
     return False
 
 
@@ -59,15 +61,7 @@ def linkedin_description_usable(text: str | None, *, min_chars: int = 100) -> bo
 
 def linkedin_stored_description_corrupt(stored: str | None) -> bool:
     """True when DB text is auth chrome or other obvious non-JD garbage."""
-    s = (stored or "").strip()
-    if not s:
-        return False
-    if is_linkedin_auth_wall(s):
-        return True
-    low = re.sub(r"\s+", " ", s.lower())
-    if len(s) > 400 and "sign up" in low and "linkedin" in low:
-        return True
-    return False
+    return is_linkedin_auth_wall(stored)
 
 
 def linkedin_enrichment_description(

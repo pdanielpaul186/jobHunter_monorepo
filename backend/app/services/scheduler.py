@@ -652,6 +652,7 @@ async def run_daily_scrape(
                     enriched_job_ids: list[str] = []
                     wanted = await _wanted_locations(db)
                     rows = []
+                    enrich_candidates: dict[str, dict] = {}
                     skipped = 0
                     dupes = 0
                     blank = 0
@@ -665,6 +666,9 @@ async def run_daily_scrape(
                             row.get("title"), row.get("company")
                         )
                         desc = row.get("description") or ""
+                        sid = row.get("source_job_id")
+                        if sid and (desc.strip() or source == "linkedin"):
+                            enrich_candidates[sid] = row
                         # No description and no tags → nothing to score/verify.
                         # Never store a content-less listing (it only becomes
                         # 0% Review spam); re-appears once a scrape carries the
@@ -700,20 +704,20 @@ async def run_daily_scrape(
                     # Revisit enrichment: same source+id seen before with a thin
                     # snippet, now carrying the full JD → upgrade stored text+tags
                     enriched = 0
-                    if rows:
+                    if enrich_candidates:
                         from app.utils.skills import merge_skills
                         from app.utils.linkedin_jd import (
+                            linkedin_enrichment_description,
                             linkedin_stored_description_corrupt,
                         )
 
-                        have = {(r.get("source"), r.get("source_job_id")) for r in rows}
                         existing = (
                             (
                                 await db.execute(
                                     select(Job).where(
                                         Job.source == source,
                                         Job.source_job_id.in_(
-                                            [sid for _, sid in have]
+                                            list(enrich_candidates.keys())
                                         ),
                                     )
                                 )
@@ -722,15 +726,7 @@ async def run_daily_scrape(
                             .all()
                         )
                         for job in existing:
-                            fresh = next(
-                                (
-                                    r
-                                    for r in rows
-                                    if r.get("source_job_id")
-                                    == job.source_job_id
-                                ),
-                                None,
-                            )
+                            fresh = enrich_candidates.get(job.source_job_id)
                             if not fresh:
                                 continue
                             stored_corrupt = job.source == "linkedin" and (
@@ -742,10 +738,6 @@ async def run_daily_scrape(
                                     job.job_url = fixed
                             new_desc = None
                             if job.source == "linkedin":
-                                from app.utils.linkedin_jd import (
-                                    linkedin_enrichment_description,
-                                )
-
                                 new_desc = linkedin_enrichment_description(
                                     job.description,
                                     fresh.get("description"),
@@ -758,7 +750,7 @@ async def run_daily_scrape(
                                 new_desc = fresh.get("description")
                             if new_desc is not None:
                                 job.description = new_desc
-                                if job.source == "linkedin":
+                                if job.source == "linkedin" and stored_corrupt:
                                     job.skills_required = list(
                                         fresh.get("skills_required") or []
                                     )
@@ -803,10 +795,18 @@ async def run_daily_scrape(
                     if enriched_job_ids:
                         from app.agents.graph import run_scoring_pipeline
 
-                        await run_scoring_pipeline(
-                            job_ids=enriched_job_ids,
-                            rescoring=True,
-                        )
+                        try:
+                            await run_scoring_pipeline(
+                                job_ids=enriched_job_ids,
+                                rescoring=True,
+                            )
+                        except Exception as e:
+                            logger.error(
+                                "enrichment_rescore_failed",
+                                source=source,
+                                count=len(enriched_job_ids),
+                                error=str(e)[:200],
+                            )
 
             if jobs_new > 0:
                 from app.agents.graph import run_scoring_pipeline

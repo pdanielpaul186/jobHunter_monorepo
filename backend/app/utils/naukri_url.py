@@ -15,9 +15,13 @@ def absolute_naukri_url(raw: str | None) -> str | None:
 
 
 def normalize_job_row_for_storage(row: dict) -> dict:
-    """Apply Naukri URL fixes on scraped rows before DB insert/update."""
+    """Apply source-specific fixes on scraped rows before DB insert/update."""
     if row.get("source") == "naukri" and row.get("job_url"):
         fixed = absolute_naukri_url(row["job_url"])
         if fixed:
             row["job_url"] = fixed
+    if row.get("source") == "linkedin" and row.get("description"):
+        from app.utils.linkedin_jd import sanitize_linkedin_description
+
+        row["description"] = sanitize_linkedin_description(row["description"])
     return row

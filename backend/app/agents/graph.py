@@ -244,7 +244,12 @@ def build_graph():
     return workflow.compile()
 
 
-async def run_scoring_pipeline(source: Optional[str] = None) -> Dict[str, Any]:
+async def run_scoring_pipeline(
+    source: Optional[str] = None,
+    *,
+    job_ids: Optional[List[str]] = None,
+    rescoring: bool = False,
+) -> Dict[str, Any]:
     from sqlalchemy import select
 
     async with get_db_context() as db:
@@ -253,13 +258,26 @@ async def run_scoring_pipeline(source: Optional[str] = None) -> Dict[str, Any]:
         user_ids = [str(u.id) for u in users]
         if not user_ids:
             return {"error": "No active users"}
-        query = select(Job).where(~Job.job_scores.any())
-        if source:
-            query = query.where(Job.source == source)
-        jobs_result = await db.execute(
-            query.order_by(Job.fetched_at.desc()).limit(C.SCORING_BATCH_LIMIT)
-        )
-        jobs = jobs_result.scalars().all()
+        if job_ids:
+            ids = [UUID(j) for j in job_ids]
+            jobs_result = await db.execute(select(Job).where(Job.id.in_(ids)))
+            jobs = jobs_result.scalars().all()
+            if rescoring and jobs:
+                job_pk = [j.id for j in jobs]
+                old_scores = await db.execute(
+                    select(JobScore).where(JobScore.job_id.in_(job_pk))
+                )
+                for row in old_scores.scalars().all():
+                    await db.delete(row)
+                await db.commit()
+        else:
+            query = select(Job).where(~Job.job_scores.any())
+            if source:
+                query = query.where(Job.source == source)
+            jobs_result = await db.execute(
+                query.order_by(Job.fetched_at.desc()).limit(C.SCORING_BATCH_LIMIT)
+            )
+            jobs = jobs_result.scalars().all()
         job_ids = [(str(j.id), j.source) for j in jobs]
 
     if not job_ids:

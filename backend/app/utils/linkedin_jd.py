@@ -55,3 +55,20 @@ def sanitize_linkedin_description(text: str | None) -> str:
 def linkedin_description_usable(text: str | None, *, min_chars: int = 100) -> bool:
     cleaned = sanitize_linkedin_description(text)
     return len(cleaned) >= min_chars
+
+
+def linkedin_enrichment_description(
+    stored: str | None, fresh: str | None, *, min_full_chars: int
+) -> str | None:
+    """Return new description when an existing LinkedIn row should upgrade; else None."""
+    stored_s = (stored or "").strip()
+    fresh_s = sanitize_linkedin_description(fresh)
+    if is_linkedin_auth_wall(stored_s):
+        if linkedin_description_usable(fresh_s, min_chars=min_full_chars):
+            return fresh_s
+        if not fresh_s and stored_s:
+            return ""
+        return None
+    if len(fresh_s) > len(stored_s) + 200:
+        return fresh_s
+    return None

@@ -6,6 +6,7 @@ from app.utils.linkedin_jd import (
     is_linkedin_auth_wall,
     sanitize_linkedin_description,
     linkedin_description_usable,
+    linkedin_enrichment_description,
 )
 from app import constants as C
 
@@ -44,3 +45,25 @@ def test_description_acceptable_requires_min_full_chars():
     short = "x" * (C.JD_MIN_FULL_CHARS - 1)
     assert not fetcher._description_acceptable(short)
     assert fetcher._description_acceptable("x" * C.JD_MIN_FULL_CHARS)
+
+
+def test_enrichment_replaces_corrupt_with_shorter_valid_jd():
+    wall = (FIXTURES / "linkedin_auth_wall.html").read_text()
+    good = (FIXTURES / "linkedin_job_guest.html").read_text()
+    assert linkedin_enrichment_description(
+        wall, good, min_full_chars=C.JD_MIN_FULL_CHARS
+    ) == sanitize_linkedin_description(good)
+
+
+def test_enrichment_clears_corrupt_when_fresh_empty():
+    wall = (FIXTURES / "linkedin_auth_wall.html").read_text()
+    assert linkedin_enrichment_description(wall, "", min_full_chars=C.JD_MIN_FULL_CHARS) == ""
+
+
+def test_parse_junk_never_acceptable_as_full_description():
+    fetcher = LinkedInGuestFetcher()
+    wall_html = (FIXTURES / "linkedin_auth_wall.html").read_text()
+    assert fetcher._parse_description(wall_html, allow_body=False) == ""
+    assert not fetcher._description_acceptable(
+        fetcher._parse_description(wall_html, allow_body=True)
+    )

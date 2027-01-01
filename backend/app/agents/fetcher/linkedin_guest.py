@@ -155,8 +155,8 @@ class LinkedInGuestFetcher(BaseFetcher):
             return alt
         if is_linkedin_auth_wall(alt):
             logger.info("linkedin_jd_auth_wall", job_id=job_id, stage="listing")
-        best = guest if len(guest or "") > len(alt or "") else alt
-        return sanitize_linkedin_description(best)
+        logger.info("linkedin_jd_empty_after_fallback", job_id=job_id)
+        return ""
 
     def _description_acceptable(self, text: str | None) -> bool:
         return linkedin_description_usable(text, min_chars=C.JD_MIN_FULL_CHARS)

@@ -733,11 +733,24 @@ async def run_daily_scrape(
                                 fixed = absolute_naukri_url(fresh["job_url"])
                                 if fixed and job.job_url != fixed:
                                     job.job_url = fixed
-                            if (
+                            new_desc = None
+                            if job.source == "linkedin":
+                                from app.utils.linkedin_jd import (
+                                    linkedin_enrichment_description,
+                                )
+
+                                new_desc = linkedin_enrichment_description(
+                                    job.description,
+                                    fresh.get("description"),
+                                    min_full_chars=C.JD_MIN_FULL_CHARS,
+                                )
+                            elif (
                                 len(fresh.get("description") or "")
                                 > len(job.description or "") + 200
                             ):
-                                job.description = fresh["description"]
+                                new_desc = fresh.get("description")
+                            if new_desc is not None:
+                                job.description = new_desc
                                 job.skills_required = merge_skills(
                                     job.skills_required,
                                     fresh.get("skills_required"),

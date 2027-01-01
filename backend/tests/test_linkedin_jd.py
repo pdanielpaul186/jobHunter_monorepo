@@ -31,6 +31,15 @@ def test_parse_description_rejects_auth_wall_body():
     assert fetcher._parse_description(html, allow_body=True) == ""
 
 
+def test_parse_description_json_ld():
+    fetcher = LinkedInGuestFetcher()
+    html = (FIXTURES / "linkedin_job_jsonld.html").read_text()
+    text = fetcher._parse_description(html, allow_body=False)
+    assert "Backend Engineer" not in text  # title not in description field
+    assert "Build APIs" in text
+    assert len(text) >= 100
+
+
 def test_parse_description_extracts_guest_markup():
     fetcher = LinkedInGuestFetcher()
     html = (FIXTURES / "linkedin_job_guest.html").read_text()

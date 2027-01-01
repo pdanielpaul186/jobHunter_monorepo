@@ -189,8 +189,35 @@ class LinkedInGuestFetcher(BaseFetcher):
         except Exception:
             pass
 
+    def _description_from_json_ld(self, soup: BeautifulSoup) -> str:
+        for tag in soup.select('script[type="application/ld+json"]'):
+            raw = tag.string or tag.get_text()
+            if not raw:
+                continue
+            try:
+                payload = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            items = payload if isinstance(payload, list) else [payload]
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                typ = item.get("@type") or ""
+                if typ == "JobPosting" or (
+                    isinstance(typ, list) and "JobPosting" in typ
+                ):
+                    desc = item.get("description") or ""
+                    if isinstance(desc, str) and desc.strip():
+                        text = sanitize_linkedin_description(desc)
+                        if len(text) >= 100:
+                            return text[: C.JOB_DESC_MAX_CHARS]
+        return ""
+
     def _parse_description(self, content: str, allow_body: bool) -> str:
         soup = BeautifulSoup(content, "html.parser")
+        from_ld = self._description_from_json_ld(soup)
+        if from_ld:
+            return from_ld
         for sel in self._DESC_SELECTORS:
             desc = soup.select_one(sel)
             if desc:

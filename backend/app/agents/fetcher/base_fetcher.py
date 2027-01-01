@@ -58,20 +58,28 @@ class BaseFetcher:
         """Detect bot-wall pages early so the source freezes with a clear message."""
         try:
             title = await page.title()
-            if "access denied" in (title or "").lower():
+            title_low = (title or "").lower()
+            if "access denied" in title_low:
                 raise BlockedError(
                     f"{source} denied access (bot protection) — frozen, will retry later"
                 )
             body = await page.evaluate(
                 "() => document.body ? document.body.innerText.slice(0, 500) : ''"
             )
+            body_low = body.lower()
             if (
-                "access denied" in body.lower()
-                and "permission to access" in body.lower()
+                "access denied" in body_low
+                and "permission to access" in body_low
             ):
                 raise BlockedError(
                     f"{source} denied access (bot protection) — frozen, will retry later"
                 )
+            if source == "linkedin" and (
+                "sign up | linkedin" in title_low
+                or "agree & join linkedin" in body_low
+            ):
+                # Listing/detail returned login chrome — not a global block.
+                return
         except BlockedError:
             raise
         except Exception:

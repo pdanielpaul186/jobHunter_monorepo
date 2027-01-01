@@ -9,6 +9,11 @@ from app.agents.fetcher.base_fetcher import BaseFetcher
 from app.services.scraper_pool import scraper_pool, BlockedError
 from app.config import get_settings
 from app import constants as C
+from app.utils.linkedin_jd import (
+    is_linkedin_auth_wall,
+    linkedin_description_usable,
+    sanitize_linkedin_description,
+)
 from bs4 import BeautifulSoup
 import structlog
 
@@ -17,11 +22,12 @@ logger = structlog.get_logger()
 
 
 class LinkedInGuestFetcher(BaseFetcher):
+    # Avoid bare `.description` — matches auth interstitials and page chrome.
     _DESC_SELECTORS = (
         ".description__text",
         ".show-more-less-html__markup",
-        ".description",
-        "section.description",
+        "div.jobs-description__content",
+        "section.jobs-description",
     )
 
     def __init__(self):
@@ -111,18 +117,11 @@ class LinkedInGuestFetcher(BaseFetcher):
                     break
                 try:
                     async with scraper_pool.get_context(self.source) as detail_page:
-                        job["description"] = await self._fetch_description(
-                            detail_page, job["source_job_id"]
+                        job["description"] = await self._resolve_description(
+                            detail_page,
+                            job["source_job_id"],
+                            job.get("job_url"),
                         )
-                        if len(job["description"]) < C.JD_MIN_FULL_CHARS:
-                            # Guest API came back thin/empty — open the actual
-                            # listing and read the JD off the page so the job is
-                            # never stored blank (blank → skills guessed from title).
-                            alt = await self._fetch_listing_description(
-                                detail_page, job.get("job_url")
-                            )
-                            if len(alt) > len(job["description"]):
-                                job["description"] = alt
                 except Exception as e:
                     logger.warning(
                         "detail_failed", job_id=job["source_job_id"], error=str(e)[:120]
@@ -136,28 +135,49 @@ class LinkedInGuestFetcher(BaseFetcher):
 
         return jobs
 
+    async def _resolve_description(
+        self, page, job_id: str, job_url: str | None
+    ) -> str:
+        guest = await self._fetch_description(page, job_id)
+        if self._description_acceptable(guest):
+            return guest
+        if is_linkedin_auth_wall(guest):
+            logger.info("linkedin_jd_auth_wall", job_id=job_id, stage="guest_api")
+        alt = await self._fetch_listing_description(page, job_url)
+        if self._description_acceptable(alt):
+            if not self._description_acceptable(guest):
+                logger.info(
+                    "linkedin_jd_listing_fallback",
+                    job_id=job_id,
+                    guest_len=len(guest or ""),
+                    alt_len=len(alt),
+                )
+            return alt
+        if is_linkedin_auth_wall(alt):
+            logger.info("linkedin_jd_auth_wall", job_id=job_id, stage="listing")
+        logger.info("linkedin_jd_empty_after_fallback", job_id=job_id)
+        return ""
+
+    def _description_acceptable(self, text: str | None) -> bool:
+        return linkedin_description_usable(text, min_chars=C.JD_MIN_FULL_CHARS)
+
     async def _fetch_description(self, page, job_id: str) -> str:
         url = f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job_id}"
         if not await self._safe_goto(page, url, wait_until="domcontentloaded"):
             return ""
+        await self._assert_not_blocked(page, self.source)
         await self._wait_description(page, 8000)
-        # Guest API page is small and focused — body-text fallback is safe here
-        return self._parse_description(await page.content(), allow_body=True)
+        return self._parse_description(await page.content(), allow_body=False)
 
     async def _fetch_listing_description(self, page, job_url: str) -> str:
-        """Fallback: open the actual listing and read the JD from the page.
-
-        Used when the guest API returns nothing/thin text. Without this the job
-        would be stored with an empty description and later scored on title-only
-        guesses. Listing pages carry heavy nav chrome, so only description
-        containers are trusted here (no body-text fallback).
-        """
+        """Fallback: open the actual listing and read the JD from the page."""
         if not job_url:
             return ""
         if job_url.startswith("/"):
             job_url = f"https://www.linkedin.com{job_url}"
         if not await self._safe_goto(page, job_url, wait_until="domcontentloaded"):
             return ""
+        await self._assert_not_blocked(page, self.source)
         await self._wait_description(page, 10000)
         return self._parse_description(await page.content(), allow_body=False)
 
@@ -169,25 +189,66 @@ class LinkedInGuestFetcher(BaseFetcher):
         except Exception:
             pass
 
+    def _job_posting_descriptions_from_ld(self, node: Any) -> List[str]:
+        found: List[str] = []
+        if isinstance(node, list):
+            for child in node:
+                found.extend(self._job_posting_descriptions_from_ld(child))
+            return found
+        if not isinstance(node, dict):
+            return found
+        typ = node.get("@type") or ""
+        if typ == "JobPosting" or (isinstance(typ, list) and "JobPosting" in typ):
+            desc = node.get("description") or ""
+            if isinstance(desc, str) and desc.strip():
+                found.append(desc)
+        graph = node.get("@graph")
+        if graph is not None:
+            found.extend(self._job_posting_descriptions_from_ld(graph))
+        return found
+
+    def _description_from_json_ld(self, soup: BeautifulSoup) -> str:
+        min_len = C.JD_MIN_FULL_CHARS
+        for tag in soup.select('script[type="application/ld+json"]'):
+            raw = tag.string or tag.get_text()
+            if not raw:
+                continue
+            try:
+                payload = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            for desc in self._job_posting_descriptions_from_ld(payload):
+                text = sanitize_linkedin_description(desc)
+                if len(text) >= min_len:
+                    return text[: C.JOB_DESC_MAX_CHARS]
+        return ""
+
     def _parse_description(self, content: str, allow_body: bool) -> str:
         soup = BeautifulSoup(content, "html.parser")
+        from_ld = self._description_from_json_ld(soup)
+        if from_ld:
+            return from_ld
         for sel in self._DESC_SELECTORS:
             desc = soup.select_one(sel)
             if desc:
                 text = desc.get_text(separator="\n", strip=True)
-                if len(text) >= 100:
+                text = sanitize_linkedin_description(text)
+                if len(text) >= C.JD_MIN_FULL_CHARS:
                     return text[: C.JOB_DESC_MAX_CHARS]
         desc = soup.select_one(".description__text") or soup.select_one(
             ".show-more-less-html__markup"
         )
         text = desc.get_text(separator="\n", strip=True) if desc else ""
-        if len(text) < 100:
+        text = sanitize_linkedin_description(text)
+        if len(text) < C.JD_MIN_FULL_CHARS:
             if not allow_body:
                 return ""
-            body_text = soup.get_text(separator="\n", strip=True)
-            if len(body_text) > 500:
+            body_text = sanitize_linkedin_description(
+                soup.get_text(separator="\n", strip=True)
+            )
+            if len(body_text) > 500 and not is_linkedin_auth_wall(body_text):
                 return body_text[: C.JOB_DESC_MAX_CHARS]
-        return text[: C.JOB_DESC_MAX_CHARS]
+        return text[: C.JOB_DESC_MAX_CHARS] if text else ""
 
     def _parse_card(self, card) -> Optional[Dict[str, Any]]:
         try:

@@ -47,6 +47,12 @@ Changes since **v0.1.0.5**. Use this file to populate the next GitHub Release bo
 
 ## Bug fixes
 
+### LinkedIn job descriptions showed sign-in page text
+- Guest scraping could store LinkedIn login/sign-up chrome as the job description, which broke match scores and job detail text.
+- Descriptions are validated and sanitized on fetch and before storage; listing fallback and JSON-LD parsing improve recovery when the guest API returns an auth wall.
+- Re-scrape enrichment clears corrupt stored text and re-scores affected jobs after the database commit.
+- Optional one-off cleanup: `python scripts/remediate_linkedin_descriptions.py` (add `--dry-run` to preview).
+
 ### Processes page showed hardcoded 8:00 AM / 8:00 PM
 - Processes previously displayed global `SCRAPE_DEADLINE` / cron hours instead of the user’s saved schedule.
 - Scheduler status now returns that user’s times and timezone. Any signed-in user can read their own schedule.

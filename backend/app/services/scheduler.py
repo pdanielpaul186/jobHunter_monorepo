@@ -699,8 +699,10 @@ async def run_daily_scrape(
                     # Revisit enrichment: same source+id seen before with a thin
                     # snippet, now carrying the full JD → upgrade stored text+tags
                     enriched = 0
+                    enriched_job_ids: list[str] = []
                     if rows:
                         from app.utils.skills import merge_skills
+                        from app.utils.linkedin_jd import is_linkedin_auth_wall
 
                         have = {(r.get("source"), r.get("source_job_id")) for r in rows}
                         existing = (
@@ -729,6 +731,9 @@ async def run_daily_scrape(
                             )
                             if not fresh:
                                 continue
+                            stored_corrupt = job.source == "linkedin" and (
+                                is_linkedin_auth_wall(job.description or "")
+                            )
                             if job.source == "naukri" and fresh.get("job_url"):
                                 fixed = absolute_naukri_url(fresh["job_url"])
                                 if fixed and job.job_url != fixed:
@@ -751,16 +756,29 @@ async def run_daily_scrape(
                                 new_desc = fresh.get("description")
                             if new_desc is not None:
                                 job.description = new_desc
-                                job.skills_required = merge_skills(
-                                    job.skills_required,
-                                    fresh.get("skills_required"),
-                                )
+                                if stored_corrupt:
+                                    job.skills_required = list(
+                                        fresh.get("skills_required") or []
+                                    )
+                                else:
+                                    job.skills_required = merge_skills(
+                                        job.skills_required,
+                                        fresh.get("skills_required"),
+                                    )
                                 enriched += 1
+                                enriched_job_ids.append(str(job.id))
                         if enriched:
                             logger.info(
                                 "descriptions_enriched",
                                 source=source,
                                 enriched=enriched,
+                            )
+                        if enriched_job_ids:
+                            from app.agents.graph import run_scoring_pipeline
+
+                            await run_scoring_pipeline(
+                                job_ids=enriched_job_ids,
+                                rescoring=True,
                             )
                     skipped_total += skipped
                     dupes_total += dupes

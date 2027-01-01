@@ -702,7 +702,9 @@ async def run_daily_scrape(
                     enriched = 0
                     if rows:
                         from app.utils.skills import merge_skills
-                        from app.utils.linkedin_jd import is_linkedin_auth_wall
+                        from app.utils.linkedin_jd import (
+                            linkedin_stored_description_corrupt,
+                        )
 
                         have = {(r.get("source"), r.get("source_job_id")) for r in rows}
                         existing = (
@@ -732,7 +734,7 @@ async def run_daily_scrape(
                             if not fresh:
                                 continue
                             stored_corrupt = job.source == "linkedin" and (
-                                is_linkedin_auth_wall(job.description or "")
+                                linkedin_stored_description_corrupt(job.description)
                             )
                             if job.source == "naukri" and fresh.get("job_url"):
                                 fixed = absolute_naukri_url(fresh["job_url"])
@@ -756,7 +758,7 @@ async def run_daily_scrape(
                                 new_desc = fresh.get("description")
                             if new_desc is not None:
                                 job.description = new_desc
-                                if stored_corrupt:
+                                if job.source == "linkedin":
                                     job.skills_required = list(
                                         fresh.get("skills_required") or []
                                     )

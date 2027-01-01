@@ -57,16 +57,27 @@ def linkedin_description_usable(text: str | None, *, min_chars: int = 100) -> bo
     return len(cleaned) >= min_chars
 
 
+def linkedin_stored_description_corrupt(stored: str | None) -> bool:
+    """True when DB text is auth chrome or other obvious non-JD garbage."""
+    s = (stored or "").strip()
+    if not s:
+        return False
+    if is_linkedin_auth_wall(s):
+        return True
+    low = re.sub(r"\s+", " ", s.lower())
+    if len(s) > 400 and "sign up" in low and "linkedin" in low:
+        return True
+    return False
+
+
 def linkedin_enrichment_description(
     stored: str | None, fresh: str | None, *, min_full_chars: int
 ) -> str | None:
     """Return new description when an existing LinkedIn row should upgrade; else None."""
     stored_s = (stored or "").strip()
     fresh_s = sanitize_linkedin_description(fresh)
-    if is_linkedin_auth_wall(stored_s):
+    if linkedin_stored_description_corrupt(stored_s):
         if linkedin_description_usable(fresh_s, min_chars=min_full_chars):
-            return fresh_s
-        if fresh_s and len(fresh_s) >= 100:
             return fresh_s
         if stored_s:
             return ""

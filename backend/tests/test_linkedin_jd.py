@@ -60,12 +60,12 @@ def test_enrichment_clears_corrupt_when_fresh_empty():
     assert linkedin_enrichment_description(wall, "", min_full_chars=C.JD_MIN_FULL_CHARS) == ""
 
 
-def test_enrichment_accepts_partial_fresh_over_auth_wall():
+def test_enrichment_clears_auth_wall_when_fresh_too_short():
     wall = (FIXTURES / "linkedin_auth_wall.html").read_text()
     partial = "A" * 150
     assert linkedin_enrichment_description(
         wall, partial, min_full_chars=C.JD_MIN_FULL_CHARS
-    ) == partial
+    ) == ""
 
 
 def test_enrichment_length_gate_requires_full_jd():

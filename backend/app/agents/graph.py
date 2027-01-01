@@ -260,15 +260,16 @@ async def run_scoring_pipeline(
             return {"error": "No active users"}
         if job_ids:
             ids = [UUID(j) for j in job_ids]
-            if rescoring:
+            jobs_result = await db.execute(select(Job).where(Job.id.in_(ids)))
+            jobs = jobs_result.scalars().all()
+            if rescoring and jobs:
+                job_pk = [j.id for j in jobs]
                 old_scores = await db.execute(
-                    select(JobScore).where(JobScore.job_id.in_(ids))
+                    select(JobScore).where(JobScore.job_id.in_(job_pk))
                 )
                 for row in old_scores.scalars().all():
                     await db.delete(row)
                 await db.commit()
-            jobs_result = await db.execute(select(Job).where(Job.id.in_(ids)))
-            jobs = jobs_result.scalars().all()
         else:
             query = select(Job).where(~Job.job_scores.any())
             if source:

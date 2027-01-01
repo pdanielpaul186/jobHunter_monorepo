@@ -31,13 +31,20 @@ def test_parse_description_rejects_auth_wall_body():
     assert fetcher._parse_description(html, allow_body=True) == ""
 
 
+def test_parse_description_json_ld_graph():
+    fetcher = LinkedInGuestFetcher()
+    html = (FIXTURES / "linkedin_job_jsonld_graph.html").read_text()
+    text = fetcher._parse_description(html, allow_body=False)
+    assert "Spark" in text
+
+
 def test_parse_description_json_ld():
     fetcher = LinkedInGuestFetcher()
     html = (FIXTURES / "linkedin_job_jsonld.html").read_text()
     text = fetcher._parse_description(html, allow_body=False)
     assert "Backend Engineer" not in text  # title not in description field
     assert "Build APIs" in text
-    assert len(text) >= 100
+    assert len(text) >= C.JD_MIN_FULL_CHARS
 
 
 def test_parse_description_extracts_guest_markup():
@@ -45,7 +52,7 @@ def test_parse_description_extracts_guest_markup():
     html = (FIXTURES / "linkedin_job_guest.html").read_text()
     text = fetcher._parse_description(html, allow_body=False)
     assert "Senior Software Engineer" in text
-    assert len(text) >= 100
+    assert len(text) >= C.JD_MIN_FULL_CHARS
     assert len(text) <= C.JOB_DESC_MAX_CHARS
 
 

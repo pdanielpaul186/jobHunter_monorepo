@@ -189,7 +189,26 @@ class LinkedInGuestFetcher(BaseFetcher):
         except Exception:
             pass
 
+    def _job_posting_descriptions_from_ld(self, node: Any) -> List[str]:
+        found: List[str] = []
+        if isinstance(node, list):
+            for child in node:
+                found.extend(self._job_posting_descriptions_from_ld(child))
+            return found
+        if not isinstance(node, dict):
+            return found
+        typ = node.get("@type") or ""
+        if typ == "JobPosting" or (isinstance(typ, list) and "JobPosting" in typ):
+            desc = node.get("description") or ""
+            if isinstance(desc, str) and desc.strip():
+                found.append(desc)
+        graph = node.get("@graph")
+        if graph is not None:
+            found.extend(self._job_posting_descriptions_from_ld(graph))
+        return found
+
     def _description_from_json_ld(self, soup: BeautifulSoup) -> str:
+        min_len = C.JD_MIN_FULL_CHARS
         for tag in soup.select('script[type="application/ld+json"]'):
             raw = tag.string or tag.get_text()
             if not raw:
@@ -198,19 +217,10 @@ class LinkedInGuestFetcher(BaseFetcher):
                 payload = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            items = payload if isinstance(payload, list) else [payload]
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                typ = item.get("@type") or ""
-                if typ == "JobPosting" or (
-                    isinstance(typ, list) and "JobPosting" in typ
-                ):
-                    desc = item.get("description") or ""
-                    if isinstance(desc, str) and desc.strip():
-                        text = sanitize_linkedin_description(desc)
-                        if len(text) >= 100:
-                            return text[: C.JOB_DESC_MAX_CHARS]
+            for desc in self._job_posting_descriptions_from_ld(payload):
+                text = sanitize_linkedin_description(desc)
+                if len(text) >= min_len:
+                    return text[: C.JOB_DESC_MAX_CHARS]
         return ""
 
     def _parse_description(self, content: str, allow_body: bool) -> str:
@@ -223,14 +233,14 @@ class LinkedInGuestFetcher(BaseFetcher):
             if desc:
                 text = desc.get_text(separator="\n", strip=True)
                 text = sanitize_linkedin_description(text)
-                if len(text) >= 100:
+                if len(text) >= C.JD_MIN_FULL_CHARS:
                     return text[: C.JOB_DESC_MAX_CHARS]
         desc = soup.select_one(".description__text") or soup.select_one(
             ".show-more-less-html__markup"
         )
         text = desc.get_text(separator="\n", strip=True) if desc else ""
         text = sanitize_linkedin_description(text)
-        if len(text) < 100:
+        if len(text) < C.JD_MIN_FULL_CHARS:
             if not allow_body:
                 return ""
             body_text = sanitize_linkedin_description(
